@@ -153,23 +153,25 @@ def order_list(request):
         for norm in norms:
             crop_plantings = plantings_by_crop.get(norm.crop, [])
             decares = sum(
-                p.decare if p.decare is not None else (p.parcel.decare or 0)
-                for p in crop_plantings
+                (
+                    p.decare if p.decare is not None else (p.parcel.decare or Decimal("0"))
+                    for p in crop_plantings
+                ),
+                Decimal("0"),
             )
             if decares <= 0:
                 continue
-            quantity = decares * (norm.rate_kg_da or 0)
+            quantity = decares * (norm.rate_kg_da or Decimal("0"))
             unit_price = norm.unit_price or Decimal("0")
-            amount = (Decimal(str(quantity)) * unit_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             rows.append({
                 "crop": norm.crop,
                 "kind": norm.get_kind_display(),
                 "item": norm.item,
                 "parcel_count": len(crop_plantings),
-                "decares": round(decares, 2),
-                "quantity": round(quantity, 1),
+                "decares": decares.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+                "quantity": quantity.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP),
                 "unit_price": norm.unit_price,
-                "amount": amount,
+                "amount": (quantity * unit_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
             })
     return render(request, "core/order_list.html", {
         "years": years,
@@ -270,6 +272,7 @@ RECORD_KINDS = {
             ("Yıl", lambda o: o.planting.year, True),
             ("Parsel", lambda o: f"{o.planting.parcel.cadastral_no} · {o.planting.parcel.locality}", False),
             ("Ürün", lambda o: o.planting.crop, False),
+            ("Tarih", lambda o: _date(o.date), False),
             ("Kalem", lambda o: o.item, False),
             ("Birim", lambda o: o.unit, False),
             ("Miktar", lambda o: o.quantity, True),
@@ -442,7 +445,7 @@ def api_records(request):
             rows.append({
                 **base,
                 "kind": "Maliyet",
-                "date": "",
+                "date": c.date.isoformat() if c.date else "",
                 "item": c.item,
                 "decare": None,
                 "rate_kg_da": None,

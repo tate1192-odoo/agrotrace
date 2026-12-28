@@ -155,8 +155,11 @@ class HarvestForm(forms.ModelForm):
 class CostForm(forms.ModelForm):
     class Meta:
         model = Cost
-        fields = ["planting", "item", "unit", "quantity", "unit_price", "amount_try", "note"]
-        widgets = {"note": forms.Textarea(attrs={"rows": 2})}
+        fields = ["planting", "date", "item", "unit", "quantity", "unit_price", "amount_try", "note"]
+        widgets = {
+            "date": forms.DateInput(attrs={"type": "date"}),
+            "note": forms.Textarea(attrs={"rows": 2}),
+        }
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
