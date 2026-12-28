@@ -144,14 +144,14 @@ def order_list(request):
         plantings = (
             Planting.objects.filter(parcel__user=request.user, year=selected)
             .exclude(status=Planting.Status.CANCELLED)
-            .select_related("parcel")
+            .select_related("parcel", "crop")
         )
         for planting in plantings:
-            plantings_by_crop[planting.crop].append(planting)
+            plantings_by_crop[planting.crop_id].append(planting)
 
-        norms = Norm.objects.filter(user=request.user, year=selected).order_by("crop", "kind", "item")
+        norms = Norm.objects.filter(user=request.user, year=selected).select_related("crop").order_by("crop__name", "kind", "item")
         for norm in norms:
-            crop_plantings = plantings_by_crop.get(norm.crop, [])
+            crop_plantings = plantings_by_crop.get(norm.crop_id, [])
             decares = sum(
                 (
                     p.decare if p.decare is not None else (p.parcel.decare or Decimal("0"))
@@ -191,7 +191,7 @@ RECORD_KINDS = {
         "singular": "Ekim",
         "model": Planting,
         "form": PlantingForm,
-        "list": lambda user: Planting.objects.filter(parcel__user=user).select_related("parcel").order_by("-year", "parcel__cadastral_no"),
+        "list": lambda user: Planting.objects.filter(parcel__user=user).select_related("parcel", "crop").order_by("-year", "parcel__cadastral_no"),
         "lookup": lambda user: {"parcel__user": user},
         "columns": [
             ("Yıl", lambda o: o.year, True),
@@ -209,7 +209,7 @@ RECORD_KINDS = {
         "singular": "Norm",
         "model": Norm,
         "form": NormForm,
-        "list": lambda user: Norm.objects.filter(user=user).order_by("-year", "crop", "kind", "item"),
+        "list": lambda user: Norm.objects.filter(user=user).select_related("crop").order_by("-year", "crop__name", "kind", "item"),
         "lookup": lambda user: {"user": user},
         "columns": [
             ("Yıl", lambda o: o.year, True),
@@ -392,7 +392,7 @@ def api_records(request):
             "year": p.year,
             "parcel": p.parcel.cadastral_no,
             "locality": p.parcel.locality,
-            "crop": p.crop,
+            "crop": p.crop.name,
         }
         rows.append({
             **base,

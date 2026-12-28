@@ -1,7 +1,7 @@
 from django.contrib import admin
 
 from .models import (
-    Application, Block, Cost, DailyClimate, Document, Harvest,
+    Application, Block, Cost, Crop, DailyClimate, Document, Harvest,
     HourlySoilClimate, Measurement, Norm, Parcel, Planting,
     User,
 )
@@ -12,6 +12,13 @@ class UserAdmin(admin.ModelAdmin):
     list_display = ("phone", "name", "email", "is_staff", "is_active")
     search_fields = ("phone", "name")
     list_filter = ("is_staff", "is_active")
+
+
+@admin.register(Crop)
+class CropAdmin(admin.ModelAdmin):
+    list_display = ("name", "user")
+    list_filter = ("user",)
+    search_fields = ("name",)
 
 
 @admin.register(Block)
@@ -31,13 +38,13 @@ class ParcelAdmin(admin.ModelAdmin):
 class PlantingAdmin(admin.ModelAdmin):
     list_display = ("year", "parcel", "crop", "variety", "decare", "planted_on", "harvested_on", "status")
     list_filter = ("year", "status", "parcel__user")
-    search_fields = ("crop", "parcel__cadastral_no")
+    search_fields = ("crop__name", "parcel__cadastral_no")
 
 
 @admin.register(Norm)
 class NormAdmin(admin.ModelAdmin):
     list_display = ("year", "crop", "item", "kind", "rate_kg_da", "unit_price")
-    list_filter = ("user", "year", "kind")
+    list_filter = ("user", "year", "kind", "crop")
     list_editable = ("rate_kg_da", "unit_price")
 
 
@@ -57,5 +64,23 @@ class HourlySoilClimateAdmin(admin.ModelAdmin):
     list_per_page = 60
 
 
-for _model in (Application, Harvest, Cost, Measurement, Document):
+@admin.register(Application)
+class ApplicationAdmin(admin.ModelAdmin):
+    list_display = ("planting", "date", "kind", "item", "rate_kg_da", "quantity_kg", "amount_try")
+    list_filter = ("kind", "planting__parcel__user")
+
+
+@admin.register(Harvest)
+class HarvestAdmin(admin.ModelAdmin):
+    list_display = ("planting", "date", "kg_per_da", "total_kg", "moisture_pct", "price_per_kg", "revenue_try")
+    list_filter = ("planting__parcel__user",)
+
+
+@admin.register(Cost)
+class CostAdmin(admin.ModelAdmin):
+    list_display = ("planting", "date", "item", "unit", "quantity", "unit_price", "amount_try")
+    list_filter = ("planting__parcel__user",)
+
+
+for _model in (Measurement, Document):
     admin.site.register(_model)

@@ -52,6 +52,38 @@ class UserScopedModel(models.Model):
         abstract = True
 
 
+def normalize_crop_name(value):
+    """Canonical crop spelling: trimmed, single-spaced, lowercase."""
+    return " ".join((value or "").split()).lower()
+
+
+class Crop(UserScopedModel):
+    """Per-user crop catalogue. Plantings and norms reference it by FK.
+
+    Keyed by normalized name so 'Nohut'/'nohut'/'nohut ' can never split into
+    two crops the order list fails to match together.
+    """
+    name = models.CharField("ürün", max_length=60)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "name"], name="crop_unique")]
+        ordering = ["name"]
+        verbose_name = "ürün"
+        verbose_name_plural = "ürünler"
+
+    def clean(self):
+        self.name = normalize_crop_name(self.name)
+        if not self.name:
+            raise ValidationError({"name": "Ürün adı zorunlu."})
+
+    def save(self, *args, **kwargs):
+        self.name = normalize_crop_name(self.name)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+
 class Block(UserScopedModel):
     name = models.CharField("ad", max_length=80)
     direction = models.CharField("yön", max_length=120, blank=True)
@@ -138,7 +170,7 @@ class Planting(models.Model):
 
     parcel = models.ForeignKey(Parcel, on_delete=models.PROTECT, related_name="plantings")
     year = models.IntegerField("yıl")
-    crop = models.CharField("ürün", max_length=60)
+    crop = models.ForeignKey(Crop, verbose_name="ürün", on_delete=models.PROTECT, related_name="plantings")
     variety = models.CharField("çeşit", max_length=80, blank=True)
     decare = models.DecimalField("dönüm (o yıl)", max_digits=10, decimal_places=2, null=True, blank=True)
     planted_on = models.DateField("ekim tarihi", null=True, blank=True)
@@ -160,6 +192,8 @@ class Planting(models.Model):
             errors["decare"] = "Dönüm negatif olamaz."
         if self.planted_on and self.harvested_on and self.planted_on > self.harvested_on:
             errors["harvested_on"] = "Hasat tarihi ekim tarihinden önce olamaz."
+        if self.crop_id and self.parcel_id and self.crop.user_id != self.parcel.user_id:
+            errors["crop"] = "Ürün bu kullanıcıya ait değil."
         if errors:
             raise ValidationError(errors)
 
@@ -177,7 +211,7 @@ class Norm(UserScopedModel):
         OTHER = "other", "Diğer"
 
     year = models.IntegerField("yıl")
-    crop = models.CharField("ürün", max_length=60)
+    crop = models.ForeignKey(Crop, verbose_name="ürün", on_delete=models.PROTECT, related_name="norms")
     item = models.CharField("kalem", max_length=60)
     kind = models.CharField("tür", max_length=10, choices=Kind.choices, default=Kind.FERTILIZER)
     rate_kg_da = models.DecimalField("doz (kg/da)", max_digits=8, decimal_places=2)
@@ -186,7 +220,7 @@ class Norm(UserScopedModel):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["user", "year", "crop", "item"], name="norm_unique")]
-        ordering = ["-year", "crop", "kind", "item"]
+        ordering = ["-year", "crop__name", "kind", "item"]
         verbose_name = "norm"
         verbose_name_plural = "normlar"
 
@@ -201,6 +235,8 @@ class Norm(UserScopedModel):
             errors["rate_kg_da"] = "Doz negatif olamaz."
         if self.unit_price is not None and self.unit_price < 0:
             errors["unit_price"] = "Birim fiyat negatif olamaz."
+        if self.crop_id and self.user_id and self.crop.user_id != self.user_id:
+            errors["crop"] = "Ürün bu kullanıcıya ait değil."
         if errors:
             raise ValidationError(errors)
 

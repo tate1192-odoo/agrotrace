@@ -2,7 +2,7 @@ import re
 
 from django import forms
 
-from .models import Application, Block, Cost, Harvest, Norm, Parcel, Planting
+from .models import Application, Block, Cost, Crop, Harvest, Norm, Parcel, Planting, normalize_crop_name
 
 
 def clean_phone(phone):
@@ -71,7 +71,51 @@ class ParcelForm(forms.ModelForm):
         return cadastral_no
 
 
-class PlantingForm(forms.ModelForm):
+class CropFormMixin:
+    """Per-user crop FK select plus an optional "yeni ürün" name that creates the crop on save."""
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        self.fields["crop"].required = False
+        if user is not None:
+            self.fields["crop"].queryset = Crop.objects.filter(user=user)
+        self.fields["new_crop"] = forms.CharField(
+            label="Yeni ürün",
+            max_length=60,
+            required=False,
+            help_text="Listede yoksa ürün adını yaz; kayıtla birlikte ürüne eklenir.",
+            widget=forms.TextInput(attrs={"placeholder": "örn. nohut"}),
+        )
+        order = []
+        for name in self.fields:
+            if name == "new_crop":
+                continue
+            order.append(name)
+            if name == "crop":
+                order.append("new_crop")
+        self.order_fields(order)
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if self.errors:
+            return cleaned_data
+        new_name = normalize_crop_name(cleaned_data.get("new_crop") or "")
+        crop = cleaned_data.get("crop")
+        if new_name and crop:
+            self.add_error("new_crop", "Ürün seçtiniz; yeni ürün alanını boş bırakın.")
+        elif new_name:
+            if self.user is None:
+                self.add_error("new_crop", "Yeni ürün eklemek için kullanıcı gerekli.")
+            else:
+                crop, _ = Crop.objects.get_or_create(user=self.user, name=new_name)
+                cleaned_data["crop"] = crop
+        elif crop is None:
+            self.add_error("crop", "Ürün seçin ya da yeni ürün adı yazın.")
+        return cleaned_data
+
+
+class PlantingForm(CropFormMixin, forms.ModelForm):
     class Meta:
         model = Planting
         fields = ["parcel", "year", "crop", "variety", "decare", "planted_on", "harvested_on", "status", "note"]
@@ -81,19 +125,15 @@ class PlantingForm(forms.ModelForm):
         }
 
     def __init__(self, *args, user=None, **kwargs):
-        super().__init__(*args, **kwargs)
+        super().__init__(*args, user=user, **kwargs)
         if user is not None:
             self.fields["parcel"].queryset = Parcel.objects.filter(user=user)
 
 
-class NormForm(forms.ModelForm):
+class NormForm(CropFormMixin, forms.ModelForm):
     class Meta:
         model = Norm
         fields = ["year", "crop", "item", "kind", "rate_kg_da", "unit_price", "note"]
-
-    def __init__(self, *args, user=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.user = user
 
     def clean(self):
         cleaned_data = super().clean()
