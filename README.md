@@ -15,7 +15,7 @@ Giriş: `555 000 00 00` · şifre `argo` (süper kullanıcı, `/admin/` dahil). 
 
 ```bash
 .venv/bin/python manage.py seed_demo      # kullanıcı, 2 çiftlik, demo sezon/norm
-.venv/bin/python manage.py seed_parcels   # Örenşehir 16 parsel (veri/*.csv)
+.venv/bin/python manage.py seed_parcels   # Örenşehir 16 parsel (veri/*.csv); örnek için: --data-dir sample --farm "Örnek Çiftlik"
 .venv/bin/python manage.py seed_climate   # ERA5 günlük + saatlik (--daily-only)
 ```
 

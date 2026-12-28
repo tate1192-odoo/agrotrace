@@ -1,0 +1,5 @@
+﻿ada_parsel;mevki;en_yakin_akarsu_m;akarsu_tipi;akarsu_adi;en_yakin_kaynak_su_m;kaynak_tipi;kaynak_adi
+100/1;Örnek Tarla;500;stream;Örnek Dere;1500;spring;
+100/2;Örnek Tarla;250;canal;;1200;spring;
+100/3;Kuzey Sırt;1200;stream;;2200;water;
+101/1;Dere Boyu çayır;40;river;Örnek Dere;800;spring;

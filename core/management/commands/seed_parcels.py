@@ -31,16 +31,21 @@ def to_float(value):
 
 
 class Command(BaseCommand):
-    help = "Load the Örenşehir farm parcels from the veri/ CSV files."
+    help = "Load farm parcels from CSV files (default: veri/, farm Örenşehir)."
+
+    def add_arguments(self, parser):
+        parser.add_argument("--data-dir", default=str(DATA_DIR), help="CSV klasörü (varsayılan: veri/)")
+        parser.add_argument("--farm", default="Örenşehir", help="Parsellerin yazılacağı çiftlik adı")
 
     def handle(self, *args, **options):
+        data_dir = Path(options["data_dir"])
         farm, _ = Farm.objects.get_or_create(
-            name="Örenşehir",
+            name=options["farm"],
             defaults={"city": "Kayseri", "district": "Pınarbaşı", "neighborhood": "Örenşehir"},
         )
 
         def read(name):
-            with open(DATA_DIR / name, encoding="utf-8-sig", newline="") as fh:
+            with open(data_dir / name, encoding="utf-8-sig", newline="") as fh:
                 return list(csv.DictReader(fh, delimiter=";"))
 
         slopes = read("parsel-egim-baki-dem.csv")
