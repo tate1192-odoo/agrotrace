@@ -1,0 +1,57 @@
+{% extends "core/base.html" %}
+{% load static %}
+{% block title %}Kayıtlar{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Kayıtlar</h1>
+    <p class="subtitle">Ekim, uygulama, hasat ve maliyet kayıtları — sütun başındaki kutuya yazarak süz.</p>
+  </div>
+  <button type="button" id="csv-indir" class="outline-button">CSV indir</button>
+</div>
+
+<div id="kayitlar"></div>
+{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'core/vendor/tabulator_simple.min.css' %}">
+{% endblock %}
+{% block extra_js %}
+<script src="{% static 'core/vendor/tabulator.min.js' %}"></script>
+<script>
+(function () {
+  var table = new Tabulator("#kayitlar", {
+    ajaxURL: "{% url 'api_records' %}",
+    ajaxResponse: function (url, params, response) {
+      return response.data;
+    },
+    layout: "fitColumns",
+    placeholder: "Kayıt yok",
+    headerFilterPlaceholder: "süz",
+    columns: [
+      {title: "Yıl", field: "year", hozAlign: "right", width: 76, sorter: "number", headerFilter: "number"},
+      {title: "Parsel", field: "parcel", width: 90, headerFilter: "input"},
+      {title: "Mevki", field: "locality", width: 140, headerFilter: "input"},
+      {title: "Ürün", field: "crop", width: 100, headerFilter: "input"},
+      {title: "Tür", field: "kind", width: 100, headerFilter: "list", headerFilterParams: {values: true, clearable: true}},
+      {title: "Tarih", field: "date", width: 104},
+      {title: "Kalem", field: "item", width: 130, headerFilter: "input"},
+      {title: "Dönüm", field: "decare", hozAlign: "right", width: 88, formatter: "money", formatterParams: {decimal: ".", thousand: ",", precision: 2}},
+      {title: "Doz kg/da", field: "rate_kg_da", hozAlign: "right", width: 100},
+      {title: "Miktar kg", field: "quantity_kg", hozAlign: "right", width: 100, formatter: "money", formatterParams: {decimal: ".", thousand: ",", precision: 1}},
+      {title: "Tutar TL", field: "amount_try", hozAlign: "right", width: 118, formatter: "money", formatterParams: {symbol: "₺", symbolAfter: true, decimal: ".", thousand: ",", precision: 2}},
+      {title: "kg/da", field: "kg_per_da", hozAlign: "right", width: 88},
+      {title: "Toplam kg", field: "total_kg", hozAlign: "right", width: 100, formatter: "money", formatterParams: {decimal: ".", thousand: ",", precision: 1}},
+      {title: "Nem %", field: "moisture_pct", hozAlign: "right", width: 82},
+      {title: "Durum", field: "status", width: 90},
+      {title: "Not", field: "note", widthGrow: 2, headerFilter: "input"}
+    ]
+  });
+  var button = document.getElementById("csv-indir");
+  if (button) {
+    button.addEventListener("click", function () {
+      table.download("csv", "agrotrace-kayitlar.csv");
+    });
+  }
+})();
+</script>
+{% endblock %}

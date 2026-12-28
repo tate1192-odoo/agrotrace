@@ -30,7 +30,7 @@ Giriş: `555 000 00 00` · şifre `argo` (süper kullanıcı, `/admin/` dahil). 
 - `core/migrations/0002_climate_window.py` — `v_climate_window` görünümü (merkez istasyon, 1 Eki – 20 Tem, kalibre)
 - `sample/` — jenerik örnek CSV'ler
 
-URL'ler: `/`, `/login/`, `/logout/`, `/parcels/`, `/parcels/new/`, `/parcels/<id>/edit/`, `/orders/`, `/climate/`, `/admin/`
+URL'ler: `/`, `/login/`, `/logout/`, `/parcels/`, `/parcels/new/`, `/parcels/<id>/edit/`, `/records/` (Tabulator tablosu, `/api/records/` JSON), `/orders/`, `/climate/`, `/admin/`
 
 ## Veri
 

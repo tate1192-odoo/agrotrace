@@ -7,6 +7,7 @@ from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
 from django.db import DatabaseError, connection
 from django.db.models import Count, Max, Min, Sum
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
@@ -173,6 +174,94 @@ def order_list(request):
         "rows": rows,
         "total_amount": sum((r["amount"] for r in rows), Decimal("0.00")),
     })
+
+
+@login_required
+def records(request):
+    return render(request, "core/records.html")
+
+
+@login_required
+def api_records(request):
+    """Flattened yearly records (planting, application, harvest, cost) as JSON for the table."""
+    rows = []
+    plantings = (
+        Planting.objects.filter(parcel__user=request.user)
+        .select_related("parcel")
+        .prefetch_related("applications", "harvests", "costs")
+        .order_by("-year", "parcel__cadastral_no")
+    )
+    for p in plantings:
+        base = {
+            "year": p.year,
+            "parcel": p.parcel.cadastral_no,
+            "locality": p.parcel.locality,
+            "crop": p.crop,
+        }
+        rows.append({
+            **base,
+            "kind": "Ekim",
+            "date": p.planted_on.isoformat() if p.planted_on else "",
+            "item": p.variety,
+            "decare": p.decare if p.decare is not None else p.parcel.decare,
+            "rate_kg_da": None,
+            "quantity_kg": None,
+            "amount_try": None,
+            "kg_per_da": None,
+            "total_kg": None,
+            "moisture_pct": None,
+            "status": p.get_status_display(),
+            "note": p.note,
+        })
+        for a in p.applications.all():
+            rows.append({
+                **base,
+                "kind": a.get_kind_display(),
+                "date": a.date.isoformat() if a.date else "",
+                "item": a.item,
+                "decare": None,
+                "rate_kg_da": a.rate_kg_da,
+                "quantity_kg": a.quantity_kg,
+                "amount_try": float(a.amount_try) if a.amount_try is not None else None,
+                "kg_per_da": None,
+                "total_kg": None,
+                "moisture_pct": None,
+                "status": "",
+                "note": a.note,
+            })
+        for h in p.harvests.all():
+            rows.append({
+                **base,
+                "kind": "Hasat",
+                "date": h.date.isoformat() if h.date else "",
+                "item": "",
+                "decare": None,
+                "rate_kg_da": None,
+                "quantity_kg": None,
+                "amount_try": float(h.revenue_try) if h.revenue_try is not None else None,
+                "kg_per_da": h.kg_per_da,
+                "total_kg": h.total_kg,
+                "moisture_pct": h.moisture_pct,
+                "status": "",
+                "note": h.note,
+            })
+        for c in p.costs.all():
+            rows.append({
+                **base,
+                "kind": "Maliyet",
+                "date": "",
+                "item": c.item,
+                "decare": None,
+                "rate_kg_da": None,
+                "quantity_kg": c.quantity,
+                "amount_try": float(c.amount_try) if c.amount_try is not None else None,
+                "kg_per_da": None,
+                "total_kg": None,
+                "moisture_pct": None,
+                "status": "",
+                "note": c.note,
+            })
+    return JsonResponse({"data": rows})
 
 
 @login_required

@@ -164,3 +164,18 @@ tfoot th { background: var(--surface-top); border-top: 1px solid var(--border); 
   .form-card { padding: 14px; }
   .toolbar { width: 100%; justify-content: space-between; }
 }
+/* ---------- Tabulator (records table) — follow app theme ---------- */
+.tabulator { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); color: var(--text); font-size: 13px; }
+.tabulator .tabulator-header { background: var(--surface-top); border-bottom: 1px solid var(--border); color: var(--muted); }
+.tabulator .tabulator-header .tabulator-col { background: var(--surface-top); border-right: 1px solid var(--border); color: var(--muted); }
+.tabulator .tabulator-header .tabulator-col .tabulator-col-content { padding: 8px 8px 6px; }
+.tabulator .tabulator-header .tabulator-col .tabulator-col-content .tabulator-col-title { color: var(--muted); font-size: 12px; }
+.tabulator .tabulator-header .tabulator-col .tabulator-header-filter { margin-top: 4px; }
+.tabulator .tabulator-header .tabulator-col .tabulator-header-filter input,
+.tabulator .tabulator-header .tabulator-col .tabulator-header-filter select { width: 100%; box-sizing: border-box; height: 26px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; font-size: 12px; }
+.tabulator .tabulator-tableholder .tabulator-table { background: var(--surface); color: var(--text); }
+.tabulator .tabulator-tableholder .tabulator-table .tabulator-row { background: var(--surface); color: var(--text); border-bottom: 1px solid var(--border); min-height: 34px; }
+.tabulator .tabulator-tableholder .tabulator-table .tabulator-row.tabulator-row-even { background: var(--surface); }
+.tabulator .tabulator-tableholder .tabulator-table .tabulator-row:hover { background: var(--surface-top); }
+.tabulator .tabulator-tableholder .tabulator-table .tabulator-row .tabulator-cell { color: var(--text); border-right: 1px solid var(--border); padding: 8px 10px; }
+.tabulator .tabulator-placeholder { color: var(--muted); }

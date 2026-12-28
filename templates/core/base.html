@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}AgroTrace{% endblock %} · AgroTrace</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231e6b45'/%3E%3Ctext x='32' y='45' font-size='38' font-family='Arial' font-weight='700' fill='white' text-anchor='middle'%3EA%3C/text%3E%3C/svg%3E">
+{% block extra_head %}{% endblock %}
 <link rel="stylesheet" href="{% static 'core/agrotrace.css' %}">
 </head>
 <body>
@@ -20,6 +21,7 @@
   <nav class="menu" aria-label="Ana menü">
     <a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}selected{% endif %}">Panel</a>
     <a href="{% url 'parcels' %}" class="{% if request.resolver_match.url_name == 'parcels' %}selected{% endif %}">Parseller</a>
+    <a href="{% url 'records' %}" class="{% if request.resolver_match.url_name == 'records' %}selected{% endif %}">Kayıtlar</a>
     <a href="{% url 'order_list' %}" class="{% if request.resolver_match.url_name == 'order_list' %}selected{% endif %}">Sipariş listesi</a>
     <a href="{% url 'climate' %}" class="{% if request.resolver_match.url_name == 'climate' %}selected{% endif %}">İklim</a>
     {% if user.is_staff %}<a href="/admin/">Yönetim</a>{% endif %}
@@ -51,5 +53,6 @@
   });
 })();
 </script>
+{% block extra_js %}{% endblock %}
 </body>
 </html>
