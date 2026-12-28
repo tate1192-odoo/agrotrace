@@ -1,0 +1,45 @@
+{% extends "core/base.html" %}
+{% block title %}Sipariş listesi{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Sipariş listesi</h1>
+    <p class="subtitle">Ekilen dönüm × norm → alınacak kg ve tutar.</p>
+  </div>
+  {% if seasons %}
+  <form method="get" class="season-select">
+    <label for="season">Sezon</label>
+    <select name="season" id="season" onchange="this.form.submit()">
+      {% for s in seasons %}<option value="{{ s.pk }}" {% if selected and s.pk == selected.pk %}selected{% endif %}>{{ s.year }} · {{ s.name }}</option>{% endfor %}
+    </select>
+  </form>
+  {% endif %}
+</div>
+
+{% if not seasons %}
+  <p class="empty">Bu çiftlikte henüz sezon yok. Yönetim panelinden sezon, ekim ve norm ekleyince liste burada çıkar.</p>
+{% elif not rows %}
+  <p class="empty">{{ selected.year }} · {{ selected.name }} için ekim + norm eşleşmesi yok.</p>
+{% else %}
+<div class="summary-row">
+  <span><b>{{ selected.year }} · {{ selected.name }}</b></span>
+  <span>Kalem: {{ rows|length }}</span>
+  <span>Toplam tutar: <b>{{ total_amount|floatformat:"2" }} TL</b></span>
+</div>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th>Ürün</th><th>Tür</th><th>Kalem</th><th class="right">Parsel</th><th class="right">Dönüm</th><th class="right">Miktar kg</th><th class="right">TL/kg</th><th class="right">Tutar TL</th></tr></thead>
+    <tbody>
+    {% for s in rows %}
+      <tr>
+        <td><b>{{ s.crop }}</b></td><td>{{ s.kind }}</td><td>{{ s.item }}</td>
+        <td class="right">{{ s.parcel_count }}</td><td class="right">{{ s.decares|floatformat:"-2" }}</td>
+        <td class="right">{{ s.quantity|floatformat:"1" }}</td><td class="right">{{ s.unit_price|floatformat:"2" }}</td>
+        <td class="right">{{ s.amount|floatformat:"2" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

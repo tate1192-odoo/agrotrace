@@ -1,0 +1,20 @@
+{% extends "core/base.html" %}
+{% block title %}Giriş{% endblock %}
+{% block content %}
+<section class="login-card">
+  <h1>AgroTrace</h1>
+  <p class="subtitle">Çiftlik planı · sipariş listesi · iklim penceresi</p>
+  {% if error %}<div class="error-box">{{ error }}</div>{% endif %}
+  <form method="post" action="{% url 'login' %}" novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <label for="id_phone">Telefon</label>
+    {{ form.phone }}
+    <label for="id_password">Şifre</label>
+    {{ form.password }}
+    <button type="submit" class="button">Giriş yap</button>
+  </form>
+  <p class="tip">Prototip hesabı: <b>555 000 00 00</b> · şifre: <b>uzunyayla</b><br>
+  (Telefon 0 ile veya +90 ile yazılsa da olur.)</p>
+</section>
+{% endblock %}

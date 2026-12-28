@@ -1,0 +1,42 @@
+{% extends "core/base.html" %}
+{% block title %}İklim{% endblock %}
+{% block content %}
+<h1>İklim verisi <span class="subtitle-small">ortak referans — bütün çiftlikler aynı veriyi okur</span></h1>
+
+<div class="card-grid">
+  <div class="card"><span class="card-label">Günlük kayıt</span><span class="card-value">{{ stations.0.records|default:"0" }}</span><span class="card-note">istasyon başına (1991-2026)</span></div>
+  <div class="card"><span class="card-label">Saatlik toprak</span><span class="card-value">{{ hourly_count }}</span><span class="card-note">kayıt (2016-2026)</span></div>
+</div>
+
+<section class="section">
+  <h2>İstasyonlar</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>İstasyon</th><th class="right">Kayıt</th><th>Başlangıç</th><th>Bitiş</th></tr></thead>
+      <tbody>
+      {% for i in stations %}
+        <tr><td><b>{{ i.station }}</b></td><td class="right">{{ i.records }}</td><td>{{ i.first|date:"j M Y" }}</td><td>{{ i.last|date:"j M Y" }}</td></tr>
+      {% empty %}
+        <tr><td colspan="4">Veri yok.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="section">
+  <h2>Verim penceresi (v_climate_window) — merkez istasyonu, kalibre</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Hasat yılı</th><th class="right">Yağış mm</th><th class="right">kg/da</th><th class="right">İlkbahar</th><th class="right">Sonbahar</th><th class="right">Kış</th><th class="right">Yazbaşı</th><th class="right">GDD5</th><th class="right">Sıcak gün</th></tr></thead>
+      <tbody>
+      {% for p in window %}
+        <tr><td>{{ p.year }}</td><td class="right">{{ p.rain_mm|floatformat:"0" }}</td><td class="right">{{ p.kg_da_equivalent|floatformat:"0" }}</td><td class="right">{{ p.spring_mm|floatformat:"0" }}</td><td class="right">{{ p.autumn_mm|floatformat:"0" }}</td><td class="right">{{ p.winter_mm|floatformat:"0" }}</td><td class="right">{{ p.early_summer_mm|floatformat:"0" }}</td><td class="right">{{ p.gdd5_apr_jun|floatformat:"0" }}</td><td class="right">{{ p.hot_days }}</td></tr>
+      {% empty %}
+        <tr><td colspan="9">v_climate_window boş — önce seed_climate çalıştırılmalı.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

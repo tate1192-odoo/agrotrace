@@ -1,0 +1,15 @@
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    path("", views.dashboard, name="dashboard"),
+    path("login/", views.login_view, name="login"),
+    path("logout/", views.logout_view, name="logout"),
+    path("farm/select/", views.select_farm, name="select_farm"),
+    path("parcels/", views.parcels, name="parcels"),
+    path("parcels/new/", views.parcel_form, name="parcel_new"),
+    path("parcels/<int:pk>/edit/", views.parcel_form, name="parcel_edit"),
+    path("orders/", views.order_list, name="order_list"),
+    path("climate/", views.climate, name="climate"),
+]
