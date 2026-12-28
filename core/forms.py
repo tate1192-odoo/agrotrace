@@ -101,19 +101,26 @@ class CropFormMixin:
         self.order_fields(order)
 
     def clean_crop(self):
+        self._new_crop_resolved = False
         crop = self.cleaned_data.get("crop")
         if crop is not None:
             return crop
         new_name = normalize_crop_name(self.data.get("new_crop") or "")
         if new_name and self.user is not None:
-            # Keep validation side-effect free; save() resolves this to a
-            # persisted Crop row after every form field has validated.
+            self._new_crop_resolved = True
+            # Reuse an existing crop row when the typed name matches one, so
+            # uniqueness checks see the real row. Otherwise keep validation
+            # side-effect free; save() creates the Crop after validation.
+            existing = Crop.objects.filter(user=self.user, name=new_name).first()
+            if existing is not None:
+                return existing
             return Crop(user=self.user, name=new_name)
         return crop
 
     def _get_validation_exclusions(self):
         exclude = super()._get_validation_exclusions()
-        if normalize_crop_name(self.data.get("new_crop") or "") and not self.data.get("crop"):
+        crop = self.cleaned_data.get("crop") if hasattr(self, "cleaned_data") else None
+        if getattr(self, "_new_crop_resolved", False) and crop is not None and crop.pk is None:
             exclude.add("crop")
         return exclude
 
@@ -121,7 +128,7 @@ class CropFormMixin:
         cleaned_data = super().clean()
         new_name = normalize_crop_name(cleaned_data.get("new_crop") or "")
         crop = cleaned_data.get("crop")
-        if new_name and crop and crop.pk:
+        if new_name and crop is not None and not getattr(self, "_new_crop_resolved", False):
             self.add_error("new_crop", "Ürün seçtiniz; yeni ürün alanını boş bırakın.")
         elif new_name:
             if self.user is None:
@@ -173,7 +180,7 @@ class NormForm(CropFormMixin, forms.ModelForm):
         year = cleaned_data.get("year")
         crop = cleaned_data.get("crop")
         item = cleaned_data.get("item")
-        if self.user is not None and year and crop and item:
+        if self.user is not None and year and crop and crop.pk and item:
             qs = Norm.objects.filter(user=self.user, year=year, crop=crop, item=item)
             if self.instance and self.instance.pk:
                 qs = qs.exclude(pk=self.instance.pk)

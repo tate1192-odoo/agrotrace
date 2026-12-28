@@ -178,6 +178,74 @@ class CropCatalogueTests(TestCase):
         self.assertFalse(form.is_valid())
         self.assertFalse(Crop.objects.filter(user=self.user, name="arpa").exists())
 
+    def test_norm_new_crop_creates_crop_and_saves(self):
+        form = NormForm(
+            data={
+                "year": 2027,
+                "crop": "",
+                "new_crop": "Arpa",
+                "item": "tohum",
+                "kind": Norm.Kind.SEED,
+                "rate_kg_da": "12",
+            },
+            user=self.user,
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        norm = form.save(commit=False)
+        norm.user = self.user
+        norm.save()
+        self.assertEqual(norm.crop.name, "arpa")
+        self.assertEqual(norm.crop.user, self.user)
+
+    def test_duplicate_planting_with_new_crop_is_rejected(self):
+        crop = Crop.objects.create(user=self.user, name="nohut")
+        Planting.objects.create(parcel=self.parcel, year=2027, crop=crop)
+        form = PlantingForm(
+            data={
+                "parcel": self.parcel.pk,
+                "year": 2027,
+                "crop": "",
+                "new_crop": " Nohut ",
+                "status": Planting.Status.PLAN,
+            },
+            user=self.user,
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn("__all__", form.errors)
+
+    def test_duplicate_norm_with_new_crop_is_rejected(self):
+        crop = Crop.objects.create(user=self.user, name="nohut")
+        Norm.objects.create(user=self.user, year=2027, crop=crop, item="tohum", rate_kg_da=Decimal("12"))
+        form = NormForm(
+            data={
+                "year": 2027,
+                "crop": "",
+                "new_crop": "nohut",
+                "item": "tohum",
+                "kind": Norm.Kind.SEED,
+                "rate_kg_da": "15",
+            },
+            user=self.user,
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn("item", form.errors)
+
+    def test_norm_new_crop_via_view_saves(self):
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse("record_new", kwargs={"kind": "norm"}),
+            {
+                "year": 2027,
+                "crop": "",
+                "new_crop": "Arpa",
+                "item": "tohum",
+                "kind": Norm.Kind.SEED,
+                "rate_kg_da": "12",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(Norm.objects.filter(user=self.user, crop__name="arpa").exists())
+
 
 class AuthenticationAdminTests(TestCase):
     def setUp(self):
