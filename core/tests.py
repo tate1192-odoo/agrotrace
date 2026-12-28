@@ -2,14 +2,17 @@ from datetime import date
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
+from django.core.cache import cache
+from django.contrib.auth.forms import ReadOnlyPasswordHashWidget
 from django.db.models import ProtectedError
 from django.test import TestCase
 from django.urls import reverse
 
 from . import climate
 from .forms import ApplicationForm, CostForm, NormForm, ParcelForm, PlantingForm
+from .admin import AgroUserChangeForm, AgroUserCreationForm
 from .models import (
-    Application, Block, Cost, Crop, DailyClimate, Document, Harvest,
+    Application, Block, Crop, DailyClimate, Document, Harvest,
     Measurement, Norm, Parcel, Planting, User,
 )
 
@@ -160,6 +163,132 @@ class CropCatalogueTests(TestCase):
         )
         self.assertFalse(form.is_valid())
         self.assertIn("new_crop", form.errors)
+
+    def test_invalid_form_does_not_create_new_crop(self):
+        form = PlantingForm(
+            data={
+                "parcel": self.parcel.pk,
+                "year": 1800,
+                "crop": "",
+                "new_crop": "arpa",
+                "status": Planting.Status.PLAN,
+            },
+            user=self.user,
+        )
+        self.assertFalse(form.is_valid())
+        self.assertFalse(Crop.objects.filter(user=self.user, name="arpa").exists())
+
+    def test_norm_new_crop_creates_crop_and_saves(self):
+        form = NormForm(
+            data={
+                "year": 2027,
+                "crop": "",
+                "new_crop": "Arpa",
+                "item": "tohum",
+                "kind": Norm.Kind.SEED,
+                "rate_kg_da": "12",
+            },
+            user=self.user,
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        norm = form.save(commit=False)
+        norm.user = self.user
+        norm.save()
+        self.assertEqual(norm.crop.name, "arpa")
+        self.assertEqual(norm.crop.user, self.user)
+
+    def test_duplicate_planting_with_new_crop_is_rejected(self):
+        crop = Crop.objects.create(user=self.user, name="nohut")
+        Planting.objects.create(parcel=self.parcel, year=2027, crop=crop)
+        form = PlantingForm(
+            data={
+                "parcel": self.parcel.pk,
+                "year": 2027,
+                "crop": "",
+                "new_crop": " Nohut ",
+                "status": Planting.Status.PLAN,
+            },
+            user=self.user,
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn("__all__", form.errors)
+
+    def test_duplicate_norm_with_new_crop_is_rejected(self):
+        crop = Crop.objects.create(user=self.user, name="nohut")
+        Norm.objects.create(user=self.user, year=2027, crop=crop, item="tohum", rate_kg_da=Decimal("12"))
+        form = NormForm(
+            data={
+                "year": 2027,
+                "crop": "",
+                "new_crop": "nohut",
+                "item": "tohum",
+                "kind": Norm.Kind.SEED,
+                "rate_kg_da": "15",
+            },
+            user=self.user,
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn("item", form.errors)
+
+    def test_norm_new_crop_via_view_saves(self):
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse("record_new", kwargs={"kind": "norm"}),
+            {
+                "year": 2027,
+                "crop": "",
+                "new_crop": "Arpa",
+                "item": "tohum",
+                "kind": Norm.Kind.SEED,
+                "rate_kg_da": "12",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(Norm.objects.filter(user=self.user, crop__name="arpa").exists())
+
+
+class AuthenticationAdminTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("5550000060", "strong-pass-123", name="Altmış")
+
+    def test_user_manager_normalizes_turkish_phone(self):
+        self.assertEqual(self.user.phone, "5550000060")
+        user = User.objects.create_user("+90 (555) 000 00 61", "strong-pass-123", name="AltmışBir")
+        self.assertEqual(user.phone, "5550000061")
+
+    def test_admin_creation_form_hashes_password(self):
+        form = AgroUserCreationForm(data={
+            "phone": "0555 000 00 62",
+            "name": "Altmışİki",
+            "email": "",
+            "password1": "strong-pass-123",
+            "password2": "strong-pass-123",
+            "is_active": True,
+            "is_staff": False,
+            "is_superuser": False,
+        })
+        self.assertTrue(form.is_valid(), form.errors)
+        user = form.save()
+        self.assertTrue(user.check_password("strong-pass-123"))
+        self.assertNotEqual(user.password, "strong-pass-123")
+
+    def test_admin_change_form_does_not_expose_plain_password(self):
+        form = AgroUserChangeForm(instance=self.user)
+        self.assertIsInstance(form.fields["password"].widget, ReadOnlyPasswordHashWidget)
+
+    def test_login_rate_limit_blocks_repeated_failures(self):
+        cache.clear()
+        for _ in range(5):
+            response = self.client.post(reverse("login"), {
+                "phone": "0555 000 00 60",
+                "password": "wrong-password",
+            })
+            self.assertEqual(response.status_code, 200)
+        response = self.client.post(reverse("login"), {
+            "phone": "0555 000 00 60",
+            "password": "wrong-password",
+        })
+        self.assertContains(response, "Çok fazla başarısız deneme")
 
 
 class ValidationTests(TestCase):

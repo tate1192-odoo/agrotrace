@@ -1,24 +1,32 @@
+import secrets
+
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from core.models import Application, Block, Crop, Harvest, Norm, Parcel, Planting, User
 
-PASSWORD = "argo"
-
 
 class Command(BaseCommand):
     help = "Create the prototype user and demo parcel/year/norm data."
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--reset-password",
+            action="store_true",
+            help="Generate and set a new password for the demo user.",
+        )
+
     @transaction.atomic
     def handle(self, *args, **options):
-        user, _ = User.objects.get_or_create(
+        user, created = User.objects.get_or_create(
             phone="5550000000",
             defaults={"name": "Örnek Kullanıcı", "email": "", "is_staff": True, "is_superuser": True},
         )
-        user.is_staff = True
-        user.is_superuser = True
-        user.set_password(PASSWORD)
-        user.save()
+        generated_password = None
+        if created or options["reset_password"]:
+            generated_password = secrets.token_urlsafe(16)
+            user.set_password(generated_password)
+            user.save(update_fields=["password"])
 
         block, _ = Block.objects.get_or_create(user=user, name="Pazarsu")
         nohut, _ = Crop.objects.get_or_create(user=user, name="nohut")
@@ -55,6 +63,11 @@ class Command(BaseCommand):
                 planting=first_planting,
                 defaults={"date": "2027-08-01", "kg_per_da": 180, "total_kg": 5400, "price_per_kg": 30, "revenue_try": 162000, "note": "Demo değeri"},
             )
-        self.stdout.write(self.style.SUCCESS(
-            f"Demo hazır. Giriş: telefon 555 000 00 00 · şifre {PASSWORD}"
-        ))
+        if generated_password:
+            self.stdout.write(self.style.SUCCESS(
+                f"Demo hazır. Giriş: telefon 555 000 00 00 · yeni şifre {generated_password}"
+            ))
+        else:
+            self.stdout.write(self.style.SUCCESS(
+                "Demo hazır. Mevcut demo kullanıcısının şifresi değiştirilmedi."
+            ))
