@@ -1,25 +1,21 @@
-import logging
 from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
-from django.db import DatabaseError, connection
 from django.db.models import Count, Max, Min, Sum
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from . import climate as climate_data
 from .forms import (
     ApplicationForm, CostForm, HarvestForm, LoginForm, NormForm,
     ParcelForm, PlantingForm, clean_phone,
 )
 from .models import Application, Cost, DailyClimate, Harvest, HourlySoilClimate, Norm, Parcel, Planting
-
-logger = logging.getLogger(__name__)
-
 
 def login_view(request):
     if request.user.is_authenticated:
@@ -59,20 +55,17 @@ def csrf_failure(request, reason=""):
     return render(request, "core/csrf.html", {"reason": reason}, status=403)
 
 
-def _climate_window_summary(limit=8):
-    """Last N harvest years from the v_climate_window view (merkez station, calibrated)."""
-    try:
-        with connection.cursor() as cur:
-            cur.execute(
-                "SELECT year, rain_mm, kg_da_equivalent, spring_mm, autumn_mm, winter_mm, early_summer_mm, gdd5_apr_jun, hot_days "
-                "FROM v_climate_window ORDER BY year DESC LIMIT %s",
-                [limit],
-            )
-            columns = [c[0] for c in cur.description]
-            return [dict(zip(columns, row)) for row in cur.fetchall()]
-    except DatabaseError:
-        logger.exception("v_climate_window could not be read")
-        return []
+def _window_station_for(user):
+    """Calibrated station matching the user's parcels (most common cell first)."""
+    cells = (
+        Parcel.objects.filter(user=user)
+        .exclude(climate_cell="")
+        .values("climate_cell")
+        .annotate(total=Count("id"))
+        .order_by("-total")
+        .values_list("climate_cell", flat=True)
+    )
+    return climate_data.pick_station(cells)
 
 
 @login_required
@@ -88,10 +81,13 @@ def dashboard(request):
         "meadows": parcels.filter(kind=Parcel.Kind.MEADOW).count(),
         "plantings": plantings.exclude(status=Planting.Status.CANCELLED).count(),
     }
+    window_station = _window_station_for(request.user)
     return render(request, "core/dashboard.html", {
         "stats": stats,
         "plantings": plantings.select_related("parcel")[:5],
-        "window": _climate_window_summary(8),
+        "window": climate_data.climate_window(window_station, 8),
+        "window_station": window_station,
+        "window_calibration": climate_data.CALIBRATIONS[window_station],
     })
 
 
@@ -467,8 +463,16 @@ def climate(request):
         .annotate(records=Count("id"), first=Min("date"), last=Max("date"))
         .order_by("station")
     )
+    station_names = [s["station"] for s in stations]
+    station = request.GET.get("station", "")
+    if station not in station_names:
+        station = climate_data.pick_station(station_names)
+    calibration = climate_data.CALIBRATIONS.get(station)
     return render(request, "core/climate.html", {
         "stations": stations,
+        "station": station,
         "hourly_count": HourlySoilClimate.objects.count(),
-        "window": _climate_window_summary(15),
+        "window": climate_data.climate_window(station, 15),
+        "calibration": calibration,
+        "calibrated_stations": list(climate_data.CALIBRATIONS),
     })

@@ -37,8 +37,8 @@
 </section>
 
 <section class="section">
-  <h2>Verim penceresi — merkez istasyonu (kalibre)</h2>
-  <p class="hint">1 Ekim – 20 Temmuz penceresi; yağış 0,819 ile, kg/da karşılığı 0,755 ile kalibre edilmiş hâli (ham ERA5 değil).</p>
+  <h2>Verim penceresi — {{ window_station }} istasyonu (kalibre)</h2>
+  <p class="hint">1 Ekim – 20 Temmuz penceresi; yağış {{ window_calibration.rain_factor }} ile, kg/da karşılığı {{ window_calibration.yield_factor }} ile kalibre edilmiş hâli (ham ERA5 değil).</p>
   <div class="table-wrap">
     <table>
       <thead><tr><th>Hasat yılı</th><th class="right">Yağış mm</th><th class="right">kg/da karşılık</th><th class="right">İlkbahar mm</th><th class="right">Sonbahar mm</th><th class="right">Kış mm</th><th class="right">GDD5</th><th class="right">Sıcak gün</th></tr></thead>

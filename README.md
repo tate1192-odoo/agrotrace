@@ -34,14 +34,17 @@ Giriş: demo kullanıcı telefonu `555 000 00 00` (süper kullanıcı, `/admin/`
 ## Kod düzeni
 
 - `config/` — ayarlar (`.env`), URL'ler
-- `core/models.py` — `User`; `user` FK'li `Block, Parcel, Norm, Measurement, Document`; `Planting` (parsel + yıl + ürün, dönüm snapshot) → `Application, Harvest, Cost`; ortak `DailyClimate, HourlySoilClimate`
+- `core/models.py` — `User`; `user` FK'li `Block, Parcel, Crop, Norm, Measurement, Document`; `Planting` (parsel + yıl + ürün, dönüm snapshot) → `Application, Harvest, Cost`; ortak `DailyClimate, HourlySoilClimate`
+- `Crop` — kullanıcı bazlı ürün kataloğu; `Planting.crop` ve `Norm.crop` buna FK (`PROTECT`). Ad kayıtta normalize edilir (kırpılmış, tek boşluk, küçük harf); sipariş listesi parselleri `crop_id` üzerinden gruplar
+- Dönüm/doz/miktar/verim alanları `DecimalField`; para hesabı tek yerde (`order_list`) `Decimal` ile yapılır. `Planting.parcel` `PROTECT` (ekimi olan parsel silinemez), blok/parsel sahipliği model `clean()`'inde kontrol edilir
 - `Parcel` — dönüm, eğim, bakı, su + kalibre iklim alanları (`climate_cell`, `gdd5_calibrated`, `rain_calibrated_mm`, `last_frost/first_frost`, `season_start/season_end`)
 - `core/views.py` — `dashboard, parcels, parcel_form, order_list, climate, login_view, logout_view`, `record_list/new/edit/delete`, `api_records`
-- `core/forms.py` — kullanıcı bazlı queryset'lerle formlar (`ParcelForm, PlantingForm, NormForm, ApplicationForm, HarvestForm, CostForm`)
-- `core/tests.py` — form scope ve model doğrulama testleri
+- `core/forms.py` — kullanıcı bazlı queryset'lerle formlar (`ParcelForm, PlantingForm, NormForm, ApplicationForm, HarvestForm, CostForm`); ekim/norm formlarında ürün seçimi + listede olmayan ürün için `Yeni ürün` alanı
+- `core/climate.py` — kalibre iklim penceresi (1 Eki – 20 Tem): pencere sınırları, ay setleri ve istasyon katsayıları adlandırılmış sabitler; sorgu parametreli SQL ile çalışır. Kalibrasyonu tanımlı istasyon: `merkez` (`CALIBRATIONS`); diğerleri için pencere boş döner
+- `core/tests.py` — form scope, ürün kataloğu, kullanıcı sınırı, silme koruması, sipariş listesi hesabı, tarih doğrulaması ve iklim penceresi testleri
 - `core/management/commands/` — `seed_demo, seed_parcels, seed_climate`
 - `templates/core/`, `static/core/agrotrace.css` — `theme` çerezi ile dark/light
-- `core/migrations/0002_climate_window.py` — `v_climate_window` görünümü (merkez istasyon, 1 Eki – 20 Tem, kalibre)
+- `core/migrations/0004_crop_catalogue.py` — metin `crop` alanlarını `Crop` FK'sine taşıyan veri migration'ı (varyantları birleştirir); `0006` eski `v_climate_window` görünümünü kaldırır (hesap artık `core/climate.py`'de)
 - `sample/` — jenerik örnek CSV'ler
 
 URL'ler: `/`, `/login/`, `/logout/`, `/parcels/`, `/parcels/new/`, `/parcels/<id>/edit/`, `/records/` (Tabulator tablosu, `/api/records/` JSON), `/data/<kind>/` (kayıt listesi + form), `/orders/`, `/climate/`, `/admin/`
