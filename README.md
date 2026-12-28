@@ -9,7 +9,7 @@ cd /home/tate/AgroTrace
 .venv/bin/python manage.py runserver 127.0.0.1:8000
 ```
 
-Giriş: `555 000 00 00` · şifre `uzunyayla` (süper kullanıcı, `/admin/` dahil). DB `uzunyayla` (PostgreSQL, peer auth, `.env`).
+Giriş: `555 000 00 00` · şifre `argo` (süper kullanıcı, `/admin/` dahil). DB `agrotrace` (PostgreSQL, peer auth, `.env`).
 
 ## Komutlar
 
@@ -33,7 +33,6 @@ URL'ler: `/`, `/login/`, `/logout/`, `/farm/select/`, `/parcels/`, `/parcels/new
 
 ## Veri
 
-- Örenşehir (Kayseri / Pınarbaşı): 16 parsel (13 tarla 541,35 dönüm + 3 çayır 84,20 dönüm)
 - Demo – Örnek İşletme: 2027 nohut sezonu, 3 norm → sipariş listesi 81.250 TL
 - İklim: 4 istasyon × 13.057 gün (1991–2026), 2 istasyon × 94.224 saat toprak (2016–2026)
 

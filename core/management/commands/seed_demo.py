@@ -3,7 +3,7 @@ from django.db import transaction
 
 from core.models import Block, Farm, Membership, Norm, Parcel, Planting, Season, User
 
-PASSWORD = "uzunyayla"
+PASSWORD = "argo"
 
 
 class Command(BaseCommand):
