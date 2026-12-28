@@ -55,4 +55,16 @@ URL'ler: `/`, `/login/`, `/logout/`, `/parcels/`, `/parcels/new/`, `/parcels/<id
 
 - `Measurement` CSV'si aktarılmadı; `Measurement, Document, Block` için UI yok (admin var)
 - Login'de rate limit / throttling yok
-- Grafik yok; CI yok; üretim sunucusu ayarları (gunicorn, whitenoise, statik dosyalar) henüz repoda değil
+- Grafik yok
+
+## Üretim
+
+```bash
+.venv/bin/python manage.py collectstatic --noinput
+.venv/bin/gunicorn config.wsgi:application --bind 127.0.0.1:8000 --workers 3
+```
+
+- Statik dosyaları whitenoise servis eder (`/static/`, `STORAGES["staticfiles"]`); `collectstatic` bir kez (deploy'da) çalıştırılır.
+- `.env`: `DEBUG=0`, güçlü `SECRET_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `BEHIND_PROXY=1`, `COOKIE_SECURE=1`.
+- CI: `.github/workflows/ci.yml` — push ve PR'da Postgres 16 servisiyle `manage.py check` + `manage.py test core`.
+
