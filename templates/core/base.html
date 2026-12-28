@@ -21,6 +21,11 @@
   <nav class="menu" aria-label="Ana menü">
     <a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}selected{% endif %}">Panel</a>
     <a href="{% url 'parcels' %}" class="{% if request.resolver_match.url_name == 'parcels' %}selected{% endif %}">Parseller</a>
+    <a href="{% url 'record_list' 'planting' %}" class="{% if request.resolver_match.kwargs.kind == 'planting' %}selected{% endif %}">Ekimler</a>
+    <a href="{% url 'record_list' 'application' %}" class="{% if request.resolver_match.kwargs.kind == 'application' %}selected{% endif %}">Uygulamalar</a>
+    <a href="{% url 'record_list' 'harvest' %}" class="{% if request.resolver_match.kwargs.kind == 'harvest' %}selected{% endif %}">Hasatlar</a>
+    <a href="{% url 'record_list' 'cost' %}" class="{% if request.resolver_match.kwargs.kind == 'cost' %}selected{% endif %}">Maliyetler</a>
+    <a href="{% url 'record_list' 'norm' %}" class="{% if request.resolver_match.kwargs.kind == 'norm' %}selected{% endif %}">Normlar</a>
     <a href="{% url 'records' %}" class="{% if request.resolver_match.url_name == 'records' %}selected{% endif %}">Kayıtlar</a>
     <a href="{% url 'order_list' %}" class="{% if request.resolver_match.url_name == 'order_list' %}selected{% endif %}">Sipariş listesi</a>
     <a href="{% url 'climate' %}" class="{% if request.resolver_match.url_name == 'climate' %}selected{% endif %}">İklim</a>

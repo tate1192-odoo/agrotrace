@@ -179,3 +179,7 @@ tfoot th { background: var(--surface-top); border-top: 1px solid var(--border); 
 .tabulator .tabulator-tableholder .tabulator-table .tabulator-row:hover { background: var(--surface-top); }
 .tabulator .tabulator-tableholder .tabulator-table .tabulator-row .tabulator-cell { color: var(--text); border-right: 1px solid var(--border); padding: 8px 10px; }
 .tabulator .tabulator-placeholder { color: var(--muted); }
+/* row action buttons in record lists */
+.actions { white-space: nowrap; }
+.actions form { display: inline; margin: 0; }
+.link-btn { background: none; border: 0; color: var(--danger); cursor: pointer; padding: 0 0 0 8px; font-size: 14px; text-decoration: underline; }

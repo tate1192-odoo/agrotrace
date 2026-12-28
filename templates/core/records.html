@@ -7,7 +7,13 @@
     <h1>Kayıtlar</h1>
     <p class="subtitle">Ekim, uygulama, hasat ve maliyet kayıtları — sütun başındaki kutuya yazarak süz.</p>
   </div>
-  <button type="button" id="csv-indir" class="outline-button">CSV indir</button>
+  <div class="toolbar">
+    <a class="outline-button" href="{% url 'record_new' 'planting' %}">＋ Ekim</a>
+    <a class="outline-button" href="{% url 'record_new' 'application' %}">＋ Uygulama</a>
+    <a class="outline-button" href="{% url 'record_new' 'harvest' %}">＋ Hasat</a>
+    <a class="outline-button" href="{% url 'record_new' 'cost' %}">＋ Maliyet</a>
+    <button type="button" id="csv-indir" class="outline-button">CSV indir</button>
+  </div>
 </div>
 
 <div id="kayitlar"></div>

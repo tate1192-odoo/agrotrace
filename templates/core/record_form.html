@@ -1,0 +1,26 @@
+{% extends "core/base.html" %}
+{% block title %}{% if is_new %}Yeni {{ singular|lower }}{% else %}{{ singular }} düzenle{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{% if is_new %}Yeni {{ singular|lower }}{% else %}{{ singular }} düzenle{% endif %}</h1>
+  <a class="outline-button" href="{% url 'record_list' kind %}">← {{ plural }}</a>
+</div>
+
+<form method="post" class="form-card" novalidate>
+  {% csrf_token %}
+  {% if form.non_field_errors %}<div class="error-box">{{ form.non_field_errors|striptags }}</div>{% endif %}
+  <div class="form-grid">
+    {% for f in form %}
+    <div class="field {% if f.name == 'note' or f.name == 'planting' %}field-wide{% endif %}">
+      <label for="{{ f.id_for_label }}">{{ f.label }}</label>
+      {{ f }}
+      {% if f.errors %}<div class="field-error">{{ f.errors|striptags }}</div>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  <div class="form-actions">
+    <button type="submit" class="button">Kaydet</button>
+    <a class="outline-button" href="{% url 'record_list' kind %}">Vazgeç</a>
+  </div>
+</form>
+{% endblock %}

@@ -7,13 +7,16 @@ from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
 from django.db import DatabaseError, connection
 from django.db.models import Count, Max, Min, Sum
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from .forms import LoginForm, ParcelForm, clean_phone
-from .models import DailyClimate, HourlySoilClimate, Norm, Parcel, Planting
+from .forms import (
+    ApplicationForm, CostForm, HarvestForm, LoginForm, NormForm,
+    ParcelForm, PlantingForm, clean_phone,
+)
+from .models import Application, Cost, DailyClimate, Harvest, HourlySoilClimate, Norm, Parcel, Planting
 
 logger = logging.getLogger(__name__)
 
@@ -174,6 +177,196 @@ def order_list(request):
         "rows": rows,
         "total_amount": sum((r["amount"] for r in rows), Decimal("0.00")),
     })
+
+
+def _date(value):
+    return value.isoformat() if value else ""
+
+
+RECORD_KINDS = {
+    "planting": {
+        "plural": "Ekimler",
+        "singular": "Ekim",
+        "model": Planting,
+        "form": PlantingForm,
+        "list": lambda user: Planting.objects.filter(parcel__user=user).select_related("parcel").order_by("-year", "parcel__cadastral_no"),
+        "lookup": lambda user: {"parcel__user": user},
+        "columns": [
+            ("Yıl", lambda o: o.year, True),
+            ("Parsel", lambda o: f"{o.parcel.cadastral_no} · {o.parcel.locality}", False),
+            ("Ürün", lambda o: o.crop, False),
+            ("Çeşit", lambda o: o.variety, False),
+            ("Dönüm", lambda o: o.decare if o.decare is not None else o.parcel.decare, True),
+            ("Ekim", lambda o: _date(o.planted_on), False),
+            ("Hasat", lambda o: _date(o.harvested_on), False),
+            ("Durum", lambda o: o.get_status_display(), False),
+        ],
+    },
+    "norm": {
+        "plural": "Normlar",
+        "singular": "Norm",
+        "model": Norm,
+        "form": NormForm,
+        "list": lambda user: Norm.objects.filter(user=user).order_by("-year", "crop", "kind", "item"),
+        "lookup": lambda user: {"user": user},
+        "columns": [
+            ("Yıl", lambda o: o.year, True),
+            ("Ürün", lambda o: o.crop, False),
+            ("Kalem", lambda o: o.item, False),
+            ("Tür", lambda o: o.get_kind_display(), False),
+            ("Doz kg/da", lambda o: o.rate_kg_da, True),
+            ("Fiyat TL", lambda o: o.unit_price, True),
+            ("Not", lambda o: o.note, False),
+        ],
+    },
+    "application": {
+        "plural": "Uygulamalar",
+        "singular": "Uygulama",
+        "model": Application,
+        "form": ApplicationForm,
+        "list": lambda user: Application.objects.filter(planting__parcel__user=user).select_related("planting__parcel").order_by("-date", "-id"),
+        "lookup": lambda user: {"planting__parcel__user": user},
+        "columns": [
+            ("Yıl", lambda o: o.planting.year, True),
+            ("Parsel", lambda o: f"{o.planting.parcel.cadastral_no} · {o.planting.parcel.locality}", False),
+            ("Ürün", lambda o: o.planting.crop, False),
+            ("Tarih", lambda o: _date(o.date), False),
+            ("Tür", lambda o: o.get_kind_display(), False),
+            ("Kalem", lambda o: o.item, False),
+            ("Doz kg/da", lambda o: o.rate_kg_da, True),
+            ("Miktar kg", lambda o: o.quantity_kg, True),
+            ("Tutar TL", lambda o: o.amount_try, True),
+            ("Not", lambda o: o.note, False),
+        ],
+    },
+    "harvest": {
+        "plural": "Hasatlar",
+        "singular": "Hasat",
+        "model": Harvest,
+        "form": HarvestForm,
+        "list": lambda user: Harvest.objects.filter(planting__parcel__user=user).select_related("planting__parcel").order_by("-date", "-id"),
+        "lookup": lambda user: {"planting__parcel__user": user},
+        "columns": [
+            ("Yıl", lambda o: o.planting.year, True),
+            ("Parsel", lambda o: f"{o.planting.parcel.cadastral_no} · {o.planting.parcel.locality}", False),
+            ("Ürün", lambda o: o.planting.crop, False),
+            ("Tarih", lambda o: _date(o.date), False),
+            ("kg/da", lambda o: o.kg_per_da, True),
+            ("Toplam kg", lambda o: o.total_kg, True),
+            ("Nem %", lambda o: o.moisture_pct, True),
+            ("TL/kg", lambda o: o.price_per_kg, True),
+            ("Gelir TL", lambda o: o.revenue_try, True),
+            ("Not", lambda o: o.note, False),
+        ],
+    },
+    "cost": {
+        "plural": "Maliyetler",
+        "singular": "Maliyet",
+        "model": Cost,
+        "form": CostForm,
+        "list": lambda user: Cost.objects.filter(planting__parcel__user=user).select_related("planting__parcel").order_by("-id"),
+        "lookup": lambda user: {"planting__parcel__user": user},
+        "columns": [
+            ("Yıl", lambda o: o.planting.year, True),
+            ("Parsel", lambda o: f"{o.planting.parcel.cadastral_no} · {o.planting.parcel.locality}", False),
+            ("Ürün", lambda o: o.planting.crop, False),
+            ("Kalem", lambda o: o.item, False),
+            ("Birim", lambda o: o.unit, False),
+            ("Miktar", lambda o: o.quantity, True),
+            ("Birim fiyat", lambda o: o.unit_price, True),
+            ("Tutar TL", lambda o: o.amount_try, True),
+            ("Not", lambda o: o.note, False),
+        ],
+    },
+}
+
+
+def _kind_config(kind):
+    config = RECORD_KINDS.get(kind)
+    if config is None:
+        raise Http404("Bilinmeyen kayıt türü")
+    return config
+
+
+def _save_record(config, form, user):
+    if config["model"] is Norm:
+        obj = form.save(commit=False)
+        obj.user = user
+        obj.save()
+    else:
+        form.save()
+
+
+@login_required
+def record_list(request, kind):
+    config = _kind_config(kind)
+    columns = [{"label": label, "right": right} for label, _, right in config["columns"]]
+    rows = []
+    for obj in config["list"](request.user):
+        cells = [
+            {"value": getter(obj) if callable(getter) else getattr(obj, getter), "right": right}
+            for _, getter, right in config["columns"]
+        ]
+        rows.append({"pk": obj.pk, "cells": cells})
+    return render(request, "core/record_list.html", {
+        "kind": kind,
+        "plural": config["plural"],
+        "singular": config["singular"],
+        "columns": columns,
+        "rows": rows,
+    })
+
+
+@login_required
+def record_new(request, kind):
+    config = _kind_config(kind)
+    instance = config["model"]()
+    if request.method == "POST":
+        form = config["form"](request.POST, instance=instance, user=request.user)
+        if form.is_valid():
+            _save_record(config, form, request.user)
+            messages.success(request, f"{config['singular']} kaydedildi.")
+            return redirect("record_list", kind=kind)
+    else:
+        form = config["form"](instance=instance, user=request.user)
+    return render(request, "core/record_form.html", {
+        "form": form,
+        "kind": kind,
+        "singular": config["singular"],
+        "plural": config["plural"],
+        "is_new": True,
+    })
+
+
+@login_required
+def record_edit(request, kind, pk):
+    config = _kind_config(kind)
+    instance = get_object_or_404(config["model"], pk=pk, **config["lookup"](request.user))
+    if request.method == "POST":
+        form = config["form"](request.POST, instance=instance, user=request.user)
+        if form.is_valid():
+            _save_record(config, form, request.user)
+            messages.success(request, f"{config['singular']} güncellendi.")
+            return redirect("record_list", kind=kind)
+    else:
+        form = config["form"](instance=instance, user=request.user)
+    return render(request, "core/record_form.html", {
+        "form": form,
+        "kind": kind,
+        "singular": config["singular"],
+        "plural": config["plural"],
+        "is_new": False,
+    })
+
+
+@login_required
+@require_POST
+def record_delete(request, kind, pk):
+    config = _kind_config(kind)
+    instance = get_object_or_404(config["model"], pk=pk, **config["lookup"](request.user))
+    instance.delete()
+    messages.success(request, f"{config['singular']} silindi.")
+    return redirect("record_list", kind=kind)
 
 
 @login_required

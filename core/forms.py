@@ -2,7 +2,7 @@ import re
 
 from django import forms
 
-from .models import Block, Norm, Parcel, Planting
+from .models import Application, Block, Cost, Harvest, Norm, Parcel, Planting
 
 
 def clean_phone(phone):
@@ -90,3 +90,61 @@ class NormForm(forms.ModelForm):
     class Meta:
         model = Norm
         fields = ["year", "crop", "item", "kind", "rate_kg_da", "unit_price", "note"]
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+
+
+def _planting_choices(user):
+    return Planting.objects.filter(parcel__user=user).select_related("parcel").order_by("-year", "parcel__cadastral_no")
+
+
+class ApplicationForm(forms.ModelForm):
+    class Meta:
+        model = Application
+        fields = ["planting", "date", "kind", "item", "rate_kg_da", "quantity_kg", "amount_try", "note"]
+        widgets = {
+            "date": forms.DateInput(attrs={"type": "date"}),
+            "note": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if user is not None:
+            self.fields["planting"].queryset = _planting_choices(user)
+
+
+class HarvestForm(forms.ModelForm):
+    class Meta:
+        model = Harvest
+        fields = ["planting", "date", "kg_per_da", "total_kg", "moisture_pct", "price_per_kg", "revenue_try", "note"]
+        widgets = {
+            "date": forms.DateInput(attrs={"type": "date"}),
+            "note": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if user is not None:
+            self.fields["planting"].queryset = _planting_choices(user)
+
+    def clean_planting(self):
+        planting = self.cleaned_data["planting"]
+        qs = Harvest.objects.filter(planting=planting)
+        if self.instance and self.instance.pk:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise forms.ValidationError("Bu ekime zaten hasat kaydı girilmiş.")
+        return planting
+
+
+class CostForm(forms.ModelForm):
+    class Meta:
+        model = Cost
+        fields = ["planting", "item", "unit", "quantity", "unit_price", "amount_try", "note"]
+        widgets = {"note": forms.Textarea(attrs={"rows": 2})}
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if user is not None:
+            self.fields["planting"].queryset = _planting_choices(user)

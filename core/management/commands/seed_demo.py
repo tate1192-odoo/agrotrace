@@ -1,7 +1,7 @@
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from core.models import Block, Norm, Parcel, Planting, User
+from core.models import Application, Block, Harvest, Norm, Parcel, Planting, User
 
 PASSWORD = "argo"
 
@@ -43,6 +43,16 @@ class Command(BaseCommand):
             Norm.objects.get_or_create(
                 user=user, year=2027, crop=crop, item=item,
                 defaults={"kind": kind, "rate_kg_da": rate, "unit_price": price, "note": "Demo değeri"},
+            )
+        first_planting = Planting.objects.filter(parcel=p1, year=2027, crop="nohut").first()
+        if first_planting:
+            Application.objects.get_or_create(
+                planting=first_planting, item="DAP",
+                defaults={"date": "2027-04-10", "kind": Application.Kind.FERTILIZER, "rate_kg_da": 10, "quantity_kg": 300, "amount_try": 6000, "note": "Demo değeri"},
+            )
+            Harvest.objects.get_or_create(
+                planting=first_planting,
+                defaults={"date": "2027-08-01", "kg_per_da": 180, "total_kg": 5400, "price_per_kg": 30, "revenue_try": 162000, "note": "Demo değeri"},
             )
         self.stdout.write(self.style.SUCCESS(
             f"Demo hazır. Giriş: telefon 555 000 00 00 · şifre {PASSWORD}"
