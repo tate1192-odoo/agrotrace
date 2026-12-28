@@ -22,7 +22,8 @@ Giriş: `555 000 00 00` · şifre `argo` (süper kullanıcı, `/admin/` dahil). 
 ## Kod düzeni
 
 - `config/` — ayarlar (`.env`), URL'ler
-- `core/models.py` — `User`; kullanıcıya ait `Block, Parcel, Season, Planting, Norm, Application, Harvest, Cost, Measurement, Document`; ortak `DailyClimate, HourlySoilClimate`
+- `core/models.py` — `User`; `user` FK'li `Block, Parcel, Norm, Measurement, Document`; `Planting` (parsel + yıl + ürün, dönüm snapshot) → `Application, Harvest, Cost`; ortak `DailyClimate, HourlySoilClimate`
+- `Parcel` — dönüm, eğim, bakı, su + kalibre iklim alanları (`climate_cell`, `gdd5_calibrated`, `rain_calibrated_mm`, `last_frost/first_frost`, `season_start/season_end`)
 - `core/views.py` — `dashboard, parcels, parcel_form, order_list, climate, login_view, logout_view`
 - `core/management/commands/` — `seed_demo, seed_parcels, seed_climate`
 - `templates/core/`, `static/core/agrotrace.css` — `theme` çerezi ile dark/light
@@ -33,7 +34,7 @@ URL'ler: `/`, `/login/`, `/logout/`, `/parcels/`, `/parcels/new/`, `/parcels/<id
 
 ## Veri
 
-- Demo kullanıcı: 2 parsel (900/1, 900/2), 2027 nohut sezonu, 3 norm → sipariş listesi 81.250 TL
+- Demo kullanıcı: 2 parsel (900/1, 900/2), 2027 nohut ekimi, 3 norm → sipariş listesi 81.250 TL
 - İklim: 4 istasyon × 13.057 gün (1991–2026), 2 istasyon × 94.224 saat toprak (2016–2026)
 
 ## Eksikler

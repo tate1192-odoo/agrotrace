@@ -2,7 +2,7 @@ import csv
 from pathlib import Path
 
 from django.conf import settings
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
 from core.models import Block, Parcel, User
 
@@ -19,6 +19,11 @@ BLOCK_MAP = {
     "Değirmenderesi çayır": "Değirmenderesi",
 }
 
+MONTHS = {
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+}
+
 
 def to_float(value):
     value = (value or "").strip().replace(",", ".")
@@ -30,8 +35,26 @@ def to_float(value):
         return None
 
 
+def to_int(value):
+    number = to_float(value)
+    return int(number) if number is not None else None
+
+
+def mmdd(value):
+    """Normalise '05-11' or '11 May' to '05-11'."""
+    text = (value or "").strip()
+    if not text:
+        return ""
+    if "-" in text:
+        return text[:5]
+    parts = text.split()
+    if len(parts) == 2 and parts[1][:3].lower() in MONTHS:
+        return f"{MONTHS[parts[1][:3].lower()]:02d}-{int(parts[0]):02d}"
+    return text[:5]
+
+
 class Command(BaseCommand):
-    help = "Load parcels from CSV files for the given user (default: veri/, phone 5550000000)."
+    help = "Load parcels from CSV files for an existing user (default: veri/, phone 5550000000)."
 
     def add_arguments(self, parser):
         parser.add_argument("--data-dir", default=str(DATA_DIR), help="CSV klasörü (varsayılan: veri/)")
@@ -39,13 +62,9 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         data_dir = Path(options["data_dir"])
-        user, created = User.objects.get_or_create(
-            phone=options["phone"],
-            defaults={"name": "Örnek Kullanıcı", "is_staff": True, "is_superuser": True},
-        )
-        if created:
-            user.set_password("argo")
-            user.save()
+        user = User.objects.filter(phone=options["phone"]).first()
+        if user is None:
+            raise CommandError(f"Kullanıcı yok: {options['phone']} (önce seed_demo çalıştır).")
 
         def read(name):
             with open(data_dir / name, encoding="utf-8-sig", newline="") as fh:
@@ -79,6 +98,15 @@ class Command(BaseCommand):
                     "lon": to_float(row.get("lon")),
                     "water_distance_m": to_float(w.get("en_yakin_akarsu_m")),
                     "water_name": (w.get("akarsu_adi") or "").strip(),
+                    "climate_cell": (k.get("era5_hucre") or "").strip(),
+                    "gdd5_calibrated": to_float(k.get("gdd5_kalibre")),
+                    "rain_calibrated_mm": to_float(k.get("yagis_kalibre_mm")),
+                    "last_frost": mmdd(k.get("A_sondon_MMDD")),
+                    "first_frost": mmdd(k.get("A_ilkdon_MMDD")),
+                    "frost_free_days": to_int(k.get("A_sezon_gun")),
+                    "season_start": mmdd(k.get("B_sondon_MMDD")),
+                    "season_end": mmdd(k.get("B_ilkdon_MMDD")),
+                    "season_days": to_int(k.get("B_sezon_gun")),
                     "source": "parsel-egim-baki-dem.csv; parsel-su-mesafesi.csv; parsel-kalibre-iklim.csv",
                 },
             )

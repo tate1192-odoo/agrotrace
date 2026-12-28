@@ -2,7 +2,7 @@ import re
 
 from django import forms
 
-from .models import Block, Norm, Parcel, Planting, Season
+from .models import Block, Norm, Parcel, Planting
 
 
 def clean_phone(phone):
@@ -33,7 +33,7 @@ class LoginForm(forms.Form):
 class ParcelForm(forms.ModelForm):
     class Meta:
         model = Parcel
-        fields = ["cadastral_no", "locality", "block", "kind", "decare", "elevation_m", "slope_pct", "aspect", "notes"]
+        fields = ["cadastral_no", "locality", "block", "kind", "decare", "elevation_m", "slope_pct", "aspect", "climate_cell", "notes"]
         labels = {
             "cadastral_no": "Ada / parsel",
             "locality": "Mevki",
@@ -43,6 +43,7 @@ class ParcelForm(forms.ModelForm):
             "elevation_m": "Rakım (m)",
             "slope_pct": "Eğim (%)",
             "aspect": "Bakı yönü",
+            "climate_cell": "İklim hücresi",
             "notes": "Not",
         }
         widgets = {
@@ -70,16 +71,10 @@ class ParcelForm(forms.ModelForm):
         return cadastral_no
 
 
-class SeasonForm(forms.ModelForm):
-    class Meta:
-        model = Season
-        fields = ["year", "name", "status"]
-
-
 class PlantingForm(forms.ModelForm):
     class Meta:
         model = Planting
-        fields = ["season", "parcel", "crop", "variety", "planted_on", "harvested_on", "status", "note"]
+        fields = ["parcel", "year", "crop", "variety", "decare", "planted_on", "harvested_on", "status", "note"]
         widgets = {
             "planted_on": forms.DateInput(attrs={"type": "date"}),
             "harvested_on": forms.DateInput(attrs={"type": "date"}),
@@ -88,16 +83,10 @@ class PlantingForm(forms.ModelForm):
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         if user is not None:
-            self.fields["season"].queryset = Season.objects.filter(user=user)
             self.fields["parcel"].queryset = Parcel.objects.filter(user=user)
 
 
 class NormForm(forms.ModelForm):
     class Meta:
         model = Norm
-        fields = ["season", "crop", "item", "kind", "rate_kg_da", "unit_price", "note"]
-
-    def __init__(self, *args, user=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        if user is not None:
-            self.fields["season"].queryset = Season.objects.filter(user=user)
+        fields = ["year", "crop", "item", "kind", "rate_kg_da", "unit_price", "note"]

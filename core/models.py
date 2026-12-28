@@ -1,5 +1,6 @@
-"""AgroTrace — core data model (parcel-based: every operational table carries user_id)."""
+"""AgroTrace — core data model (parcel-based yearly notebook)."""
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
@@ -44,7 +45,7 @@ class User(AbstractBaseUser, PermissionsMixin):
 
 
 class UserScopedModel(models.Model):
-    """Base for every user-owned record: user_id is required."""
+    """Base for user-owned top-level records (parcels, norms, measurements, documents)."""
     user = models.ForeignKey(User, on_delete=models.CASCADE)
 
     class Meta:
@@ -72,6 +73,11 @@ class Parcel(UserScopedModel):
         MEADOW = "meadow", "Çayır"
         HOUSE = "house", "Ev / ahır"
 
+    class ClimateCell(models.TextChoices):
+        MERKEZ = "merkez", "Merkez"
+        KARAKUYU = "karakuyu", "Karakuyu"
+        PAZARSU = "pazarsu", "Pazarsu"
+
     cadastral_no = models.CharField("ada/parsel", max_length=30)
     locality = models.CharField("mevki", max_length=80, blank=True)
     block = models.ForeignKey(Block, verbose_name="blok", null=True, blank=True, on_delete=models.SET_NULL, related_name="parcels")
@@ -85,6 +91,15 @@ class Parcel(UserScopedModel):
     lon = models.FloatField(null=True, blank=True)
     water_distance_m = models.FloatField("su mesafesi (m)", null=True, blank=True)
     water_name = models.CharField("su adı", max_length=120, blank=True)
+    climate_cell = models.CharField("iklim hücresi", max_length=20, choices=ClimateCell.choices, blank=True)
+    gdd5_calibrated = models.FloatField("kalibre GDD5", null=True, blank=True)
+    rain_calibrated_mm = models.FloatField("kalibre yağış (mm)", null=True, blank=True)
+    last_frost = models.CharField("son don (AA-GG)", max_length=5, blank=True)
+    first_frost = models.CharField("ilk don (AA-GG)", max_length=5, blank=True)
+    frost_free_days = models.IntegerField("donsuz gün", null=True, blank=True)
+    season_start = models.CharField("sezon başı (AA-GG)", max_length=5, blank=True)
+    season_end = models.CharField("sezon sonu (AA-GG)", max_length=5, blank=True)
+    season_days = models.IntegerField("sezon gün", null=True, blank=True)
     source = models.CharField("kaynak", max_length=200, blank=True)
     notes = models.TextField("notlar", blank=True)
 
@@ -98,54 +113,40 @@ class Parcel(UserScopedModel):
         return f"{self.cadastral_no} · {self.locality}"
 
 
-class Season(UserScopedModel):
+class Planting(models.Model):
+    """One crop on one parcel in one year (the yearly notebook entry)."""
     class Status(models.TextChoices):
         PLAN = "plan", "Plan"
         PLANTED = "planted", "Ekildi"
         HARVESTED = "harvested", "Hasat"
         CANCELLED = "cancelled", "İptal"
 
-    year = models.IntegerField("yıl")
-    name = models.CharField("ad", max_length=80)
-    status = models.CharField("durum", max_length=10, choices=Status.choices, default=Status.PLAN)
-
-    class Meta:
-        constraints = [models.UniqueConstraint(fields=["user", "year", "name"], name="season_unique")]
-        ordering = ["-year", "name"]
-        verbose_name = "sezon"
-        verbose_name_plural = "sezonlar"
-
-    def __str__(self):
-        return f"{self.year} · {self.name}"
-
-
-class Planting(UserScopedModel):
-    class Status(models.TextChoices):
-        PLAN = "plan", "Plan"
-        PLANTED = "planted", "Ekildi"
-        HARVESTED = "harvested", "Hasat"
-        CANCELLED = "cancelled", "İptal"
-
-    season = models.ForeignKey(Season, on_delete=models.CASCADE, related_name="plantings")
     parcel = models.ForeignKey(Parcel, on_delete=models.CASCADE, related_name="plantings")
+    year = models.IntegerField("yıl")
     crop = models.CharField("ürün", max_length=60)
     variety = models.CharField("çeşit", max_length=80, blank=True)
+    decare = models.FloatField("dönüm (o yıl)", null=True, blank=True)
     planted_on = models.DateField("ekim tarihi", null=True, blank=True)
     harvested_on = models.DateField("hasat tarihi", null=True, blank=True)
     status = models.CharField("durum", max_length=10, choices=Status.choices, default=Status.PLAN)
     note = models.TextField("not", blank=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["user", "season", "parcel", "crop"], name="planting_unique")]
+        constraints = [models.UniqueConstraint(fields=["parcel", "year", "crop"], name="planting_unique")]
+        ordering = ["-year", "parcel__cadastral_no"]
         verbose_name = "ekim"
         verbose_name_plural = "ekimler"
 
+    def clean(self):
+        if self.planted_on and self.harvested_on and self.planted_on > self.harvested_on:
+            raise ValidationError({"harvested_on": "Hasat tarihi ekim tarihinden önce olamaz."})
+
     def __str__(self):
-        return f"{self.season} · {self.crop} · {self.parcel.cadastral_no}"
+        return f"{self.year} · {self.crop} · {self.parcel.cadastral_no}"
 
 
 class Norm(UserScopedModel):
-    """Norm per season × crop (seed, DAP, AS, Zn...). The order list is built from these."""
+    """Plan norm per year × crop (seed, DAP, AS...). The order list is built from these."""
     class Kind(models.TextChoices):
         SEED = "seed", "Tohum"
         FERTILIZER = "fertilizer", "Gübre"
@@ -153,7 +154,7 @@ class Norm(UserScopedModel):
         PESTICIDE = "pesticide", "İlaç"
         OTHER = "other", "Diğer"
 
-    season = models.ForeignKey(Season, on_delete=models.CASCADE, related_name="norms")
+    year = models.IntegerField("yıl")
     crop = models.CharField("ürün", max_length=60)
     item = models.CharField("kalem", max_length=60)
     kind = models.CharField("tür", max_length=10, choices=Kind.choices, default=Kind.FERTILIZER)
@@ -162,37 +163,43 @@ class Norm(UserScopedModel):
     note = models.TextField("not", blank=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["user", "season", "crop", "item"], name="norm_unique")]
-        ordering = ["season", "crop", "kind", "item"]
+        constraints = [models.UniqueConstraint(fields=["user", "year", "crop", "item"], name="norm_unique")]
+        ordering = ["-year", "crop", "kind", "item"]
         verbose_name = "norm"
         verbose_name_plural = "normlar"
 
     def __str__(self):
-        return f"{self.season.year} · {self.crop} · {self.item}"
+        return f"{self.year} · {self.crop} · {self.item}"
 
 
-class Application(UserScopedModel):
+class Application(models.Model):
+    """Input used on a planting (fertilizer, pesticide, labour, irrigation)."""
     class Kind(models.TextChoices):
         FERTILIZER = "fertilizer", "Gübre"
         PESTICIDE = "pesticide", "İlaç"
         LABOR = "labor", "Çapa"
         IRRIGATION = "irrigation", "Sulama"
 
-    planting = models.ForeignKey(Planting, verbose_name="ekim", null=True, blank=True, on_delete=models.SET_NULL, related_name="applications")
+    planting = models.ForeignKey(Planting, verbose_name="ekim", on_delete=models.CASCADE, related_name="applications")
     date = models.DateField("tarih", null=True, blank=True)
     kind = models.CharField("tür", max_length=10, choices=Kind.choices, default=Kind.FERTILIZER)
     item = models.CharField("kalem", max_length=80, blank=True)
     rate_kg_da = models.FloatField("doz (kg/da)", null=True, blank=True)
+    quantity_kg = models.FloatField("miktar (kg)", null=True, blank=True)
     amount_try = models.DecimalField("tutar (TL)", max_digits=12, decimal_places=2, null=True, blank=True)
     note = models.TextField("not", blank=True)
 
     class Meta:
+        ordering = ["date", "id"]
         verbose_name = "uygulama"
         verbose_name_plural = "uygulamalar"
 
+    def __str__(self):
+        return f"{self.planting} · {self.item or self.get_kind_display()}"
 
-class Harvest(UserScopedModel):
-    planting = models.ForeignKey(Planting, verbose_name="ekim", null=True, blank=True, on_delete=models.SET_NULL, related_name="harvests")
+
+class Harvest(models.Model):
+    planting = models.ForeignKey(Planting, verbose_name="ekim", on_delete=models.CASCADE, related_name="harvests")
     date = models.DateField("tarih", null=True, blank=True)
     kg_per_da = models.FloatField("kg/da", null=True, blank=True)
     total_kg = models.FloatField("toplam kg", null=True, blank=True)
@@ -202,12 +209,13 @@ class Harvest(UserScopedModel):
     note = models.TextField("not", blank=True)
 
     class Meta:
+        constraints = [models.UniqueConstraint(fields=["planting"], name="harvest_unique")]
         verbose_name = "hasat"
         verbose_name_plural = "hasatlar"
 
 
-class Cost(UserScopedModel):
-    season = models.ForeignKey(Season, verbose_name="sezon", null=True, blank=True, on_delete=models.CASCADE, related_name="costs")
+class Cost(models.Model):
+    planting = models.ForeignKey(Planting, verbose_name="ekim", on_delete=models.CASCADE, related_name="costs")
     item = models.CharField("kalem", max_length=100)
     unit = models.CharField("birim", max_length=20, blank=True)
     quantity = models.FloatField("miktar", null=True, blank=True)

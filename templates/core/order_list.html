@@ -6,23 +6,23 @@
     <h1>Sipariş listesi</h1>
     <p class="subtitle">Ekilen dönüm × norm → alınacak kg ve tutar.</p>
   </div>
-  {% if seasons %}
+  {% if years %}
   <form method="get" class="season-select">
-    <label for="season">Sezon</label>
-    <select name="season" id="season" onchange="this.form.submit()">
-      {% for s in seasons %}<option value="{{ s.pk }}" {% if selected and s.pk == selected.pk %}selected{% endif %}>{{ s.year }} · {{ s.name }}</option>{% endfor %}
+    <label for="year">Yıl</label>
+    <select name="year" id="year" onchange="this.form.submit()">
+      {% for y in years %}<option value="{{ y }}" {% if selected == y %}selected{% endif %}>{{ y }}</option>{% endfor %}
     </select>
   </form>
   {% endif %}
 </div>
 
-{% if not seasons %}
-  <p class="empty">Henüz sezon yok. Yönetim panelinden sezon, ekim ve norm ekleyince liste burada çıkar.</p>
+{% if not years %}
+  <p class="empty">Henüz yıl kaydı yok. Yönetim panelinden ekim ve norm ekleyince liste burada çıkar.</p>
 {% elif not rows %}
-  <p class="empty">{{ selected.year }} · {{ selected.name }} için ekim + norm eşleşmesi yok.</p>
+  <p class="empty">{{ selected }} için ekim + norm eşleşmesi yok.</p>
 {% else %}
 <div class="summary-row">
-  <span><b>{{ selected.year }} · {{ selected.name }}</b></span>
+  <span><b>{{ selected }}</b></span>
   <span>Kalem: {{ rows|length }}</span>
   <span>Toplam tutar: <b>{{ total_amount|floatformat:"2" }} TL</b></span>
 </div>

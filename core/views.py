@@ -1,4 +1,5 @@
 import logging
+from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.contrib import messages
@@ -11,7 +12,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from .forms import LoginForm, ParcelForm, clean_phone
-from .models import DailyClimate, HourlySoilClimate, Norm, Parcel, Planting, Season
+from .models import DailyClimate, HourlySoilClimate, Norm, Parcel, Planting
 
 logger = logging.getLogger(__name__)
 
@@ -74,20 +75,18 @@ def _climate_window_summary(limit=8):
 def dashboard(request):
     parcels = Parcel.objects.filter(user=request.user)
     fields = parcels.filter(kind=Parcel.Kind.FIELD)
-    seasons = Season.objects.filter(user=request.user)
+    plantings = Planting.objects.filter(parcel__user=request.user)
     stats = {
         "parcels": parcels.count(),
         "fields": fields.count(),
         "field_decares": round(fields.aggregate(t=Sum("decare"))["t"] or 0, 2),
         "meadow_decares": round(parcels.filter(kind=Parcel.Kind.MEADOW).aggregate(t=Sum("decare"))["t"] or 0, 2),
         "meadows": parcels.filter(kind=Parcel.Kind.MEADOW).count(),
-        "seasons": seasons.count(),
-        "plantings": Planting.objects.filter(user=request.user).exclude(status=Planting.Status.CANCELLED).count(),
-        "climate_days": DailyClimate.objects.count(),
+        "plantings": plantings.exclude(status=Planting.Status.CANCELLED).count(),
     }
     return render(request, "core/dashboard.html", {
         "stats": stats,
-        "seasons": seasons[:5],
+        "plantings": plantings.select_related("parcel")[:5],
         "window": _climate_window_summary(8),
     })
 
@@ -125,28 +124,34 @@ def parcel_form(request, pk=None):
 
 @login_required
 def order_list(request):
-    seasons = list(Season.objects.filter(user=request.user))
+    norm_years = Norm.objects.filter(user=request.user).values_list("year", flat=True)
+    planting_years = Planting.objects.filter(parcel__user=request.user).values_list("year", flat=True)
+    years = sorted(set(norm_years) | set(planting_years), reverse=True)
     selected = None
-    season_id = request.GET.get("season")
-    if season_id and str(season_id).isdigit():
-        selected = next((s for s in seasons if s.pk == int(season_id)), None)
-    if selected is None and seasons:
-        selected = seasons[0]
+    year = request.GET.get("year")
+    if year and str(year).isdigit() and int(year) in years:
+        selected = int(year)
+    if selected is None and years:
+        selected = years[0]
 
     rows = []
     if selected is not None:
-        norms = (
-            Norm.objects.filter(user=request.user, season=selected)
-            .select_related("season")
-            .order_by("crop", "kind", "item")
+        plantings_by_crop = defaultdict(list)
+        plantings = (
+            Planting.objects.filter(parcel__user=request.user, year=selected)
+            .exclude(status=Planting.Status.CANCELLED)
+            .select_related("parcel")
         )
+        for planting in plantings:
+            plantings_by_crop[planting.crop].append(planting)
+
+        norms = Norm.objects.filter(user=request.user, year=selected).order_by("crop", "kind", "item")
         for norm in norms:
-            plantings = list(
-                Planting.objects.filter(user=request.user, season=selected, crop=norm.crop)
-                .exclude(status=Planting.Status.CANCELLED)
-                .select_related("parcel")
+            crop_plantings = plantings_by_crop.get(norm.crop, [])
+            decares = sum(
+                p.decare if p.decare is not None else (p.parcel.decare or 0)
+                for p in crop_plantings
             )
-            decares = sum((p.parcel.decare or 0) for p in plantings)
             if decares <= 0:
                 continue
             quantity = decares * (norm.rate_kg_da or 0)
@@ -156,14 +161,14 @@ def order_list(request):
                 "crop": norm.crop,
                 "kind": norm.get_kind_display(),
                 "item": norm.item,
-                "parcel_count": len(plantings),
+                "parcel_count": len(crop_plantings),
                 "decares": round(decares, 2),
                 "quantity": round(quantity, 1),
                 "unit_price": norm.unit_price,
                 "amount": amount,
             })
     return render(request, "core/order_list.html", {
-        "seasons": seasons,
+        "years": years,
         "selected": selected,
         "rows": rows,
         "total_amount": sum((r["amount"] for r in rows), Decimal("0.00")),
