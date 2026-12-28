@@ -3,7 +3,7 @@ from decimal import Decimal
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 
-from .forms import ApplicationForm, ParcelForm, PlantingForm
+from .forms import ApplicationForm, NormForm, ParcelForm, PlantingForm
 from .models import Application, Block, Harvest, Norm, Parcel, Planting, User
 
 
@@ -89,3 +89,36 @@ class ValidationTests(TestCase):
             unit_price=Decimal("-1"),
         )
         self.assertFieldError(norm, "unit_price")
+
+
+class NormDuplicateTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("5550000004", "secret", name="Dördüncü")
+        self.norm = Norm.objects.create(
+            user=self.user, year=2027, crop="nohut", item="tohum", rate_kg_da=12
+        )
+
+    def test_duplicate_norm_is_rejected_by_form(self):
+        form = NormForm(
+            data={"year": 2027, "crop": "nohut", "item": "tohum", "kind": Norm.Kind.SEED, "rate_kg_da": 15},
+            user=self.user,
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn("item", form.errors)
+
+    def test_editing_same_norm_is_allowed(self):
+        form = NormForm(
+            data={"year": 2027, "crop": "nohut", "item": "tohum", "kind": Norm.Kind.SEED, "rate_kg_da": 18},
+            instance=self.norm,
+            user=self.user,
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+
+    def test_duplicate_norm_via_view_shows_form_error(self):
+        self.client.force_login(self.user)
+        response = self.client.post(
+            "/data/norm/new/",
+            {"year": 2027, "crop": "nohut", "item": "tohum", "kind": Norm.Kind.SEED, "rate_kg_da": 15},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["form"].errors)

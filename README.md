@@ -5,11 +5,23 @@ Tarla bazlı tarım günlüğü prototipi: parseller, sezon ekim + norm → sipa
 ## Çalıştırma
 
 ```bash
-cd /home/tate/AgroTrace
+cp .env.example .env           # bir kez; DB bilgileri ve SECRET_KEY
+python -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python manage.py migrate
+.venv/bin/python manage.py seed_demo
 .venv/bin/python manage.py runserver 127.0.0.1:8000
 ```
 
-Giriş: `555 000 00 00` · şifre `argo` (süper kullanıcı, `/admin/` dahil). DB `agrotrace` (PostgreSQL, peer auth, `.env`).
+Giriş: demo kullanıcı telefonu `555 000 00 00` (süper kullanıcı, `/admin/` dahil). Parola `seed_demo` çıktısında yazılır; repoda saklanmaz. DB `agrotrace` (PostgreSQL, peer auth, `.env`).
+
+`DEBUG` varsayılanı `0`'dır; yerel geliştirmede `.env` içinde `DEBUG=1` gerekir. `DEBUG=0` iken `SECRET_KEY` boşsa uygulama açılmaz. Reverse proxy arkasında `BEHIND_PROXY=1`, HTTPS için `COOKIE_SECURE=1` ve `CSRF_TRUSTED_ORIGINS` `.env`'den verilir.
+
+## Testler
+
+```bash
+.venv/bin/python manage.py check
+.venv/bin/python manage.py test core
+```
 
 ## Komutlar
 
@@ -24,13 +36,15 @@ Giriş: `555 000 00 00` · şifre `argo` (süper kullanıcı, `/admin/` dahil). 
 - `config/` — ayarlar (`.env`), URL'ler
 - `core/models.py` — `User`; `user` FK'li `Block, Parcel, Norm, Measurement, Document`; `Planting` (parsel + yıl + ürün, dönüm snapshot) → `Application, Harvest, Cost`; ortak `DailyClimate, HourlySoilClimate`
 - `Parcel` — dönüm, eğim, bakı, su + kalibre iklim alanları (`climate_cell`, `gdd5_calibrated`, `rain_calibrated_mm`, `last_frost/first_frost`, `season_start/season_end`)
-- `core/views.py` — `dashboard, parcels, parcel_form, order_list, climate, login_view, logout_view`
+- `core/views.py` — `dashboard, parcels, parcel_form, order_list, climate, login_view, logout_view`, `record_list/new/edit/delete`, `api_records`
+- `core/forms.py` — kullanıcı bazlı queryset'lerle formlar (`ParcelForm, PlantingForm, NormForm, ApplicationForm, HarvestForm, CostForm`)
+- `core/tests.py` — form scope ve model doğrulama testleri
 - `core/management/commands/` — `seed_demo, seed_parcels, seed_climate`
 - `templates/core/`, `static/core/agrotrace.css` — `theme` çerezi ile dark/light
 - `core/migrations/0002_climate_window.py` — `v_climate_window` görünümü (merkez istasyon, 1 Eki – 20 Tem, kalibre)
 - `sample/` — jenerik örnek CSV'ler
 
-URL'ler: `/`, `/login/`, `/logout/`, `/parcels/`, `/parcels/new/`, `/parcels/<id>/edit/`, `/records/` (Tabulator tablosu, `/api/records/` JSON), `/orders/`, `/climate/`, `/admin/`
+URL'ler: `/`, `/login/`, `/logout/`, `/parcels/`, `/parcels/new/`, `/parcels/<id>/edit/`, `/records/` (Tabulator tablosu, `/api/records/` JSON), `/data/<kind>/` (kayıt listesi + form), `/orders/`, `/climate/`, `/admin/`
 
 ## Veri
 
@@ -39,6 +53,6 @@ URL'ler: `/`, `/login/`, `/logout/`, `/parcels/`, `/parcels/new/`, `/parcels/<id
 
 ## Eksikler
 
-- Sezon/ekim/norm/uygulama/hasat/maliyet/ölçüm girişi sadece `/admin/`; `Measurement` CSV'si aktarılmadı
-- Form doğrulaması, test yok
-- Grafik yok; üretim ayarları yok (DEBUG=1, dev sunucusu)
+- `Measurement` CSV'si aktarılmadı; `Measurement, Document, Block` için UI yok (admin var)
+- Login'de rate limit / throttling yok
+- Grafik yok; CI yok; üretim sunucusu ayarları (gunicorn, whitenoise, statik dosyalar) henüz repoda değil

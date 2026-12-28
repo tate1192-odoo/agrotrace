@@ -93,6 +93,20 @@ class NormForm(forms.ModelForm):
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.user = user
+
+    def clean(self):
+        cleaned_data = super().clean()
+        year = cleaned_data.get("year")
+        crop = cleaned_data.get("crop")
+        item = cleaned_data.get("item")
+        if self.user is not None and year and crop and item:
+            qs = Norm.objects.filter(user=self.user, year=year, crop=crop, item=item)
+            if self.instance and self.instance.pk:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise forms.ValidationError({"item": "Bu yıl ürün ve kalem için norm zaten kayıtlı."})
+        return cleaned_data
 
 
 def _planting_choices(user):

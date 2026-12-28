@@ -2,13 +2,22 @@
 import os
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
-SECRET_KEY = os.environ.get("SECRET_KEY", "prototip-uzunyayla-secret-key-degistir")
-DEBUG = os.environ.get("DEBUG", "1") == "1"
+DEBUG = os.environ.get("DEBUG", "0") == "1"
+
+SECRET_KEY = os.environ.get("SECRET_KEY", "").strip()
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured(
+            "SECRET_KEY must be set when DEBUG=0. Copy .env.example to .env and fill it in."
+        )
+    SECRET_KEY = "dev-only-insecure-secret-key"
+
 ALLOWED_HOSTS = [h.strip() for h in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]").split(",") if h.strip()]
 
 INSTALLED_APPS = [
@@ -54,7 +63,7 @@ WSGI_APPLICATION = "config.wsgi.application"
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.environ.get("DB_ADI", "uzunyayla"),
+        "NAME": os.environ.get("DB_ADI", "agrotrace"),
         "USER": os.environ.get("DB_KULLANICI", "tate"),
         "PASSWORD": os.environ.get("DB_SIFRE", ""),
         "HOST": os.environ.get("DB_HOST", "/var/run/postgresql"),
