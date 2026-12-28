@@ -112,6 +112,19 @@ class Parcel(UserScopedModel):
     def __str__(self):
         return f"{self.cadastral_no} · {self.locality}"
 
+    def clean(self):
+        errors = {}
+        if self.decare is not None and self.decare < 0:
+            errors["decare"] = "Dönüm negatif olamaz."
+        if self.slope_pct is not None and not 0 <= self.slope_pct <= 100:
+            errors["slope_pct"] = "Eğim 0 ile 100 arasında olmalıdır."
+        if self.lat is not None and not -90 <= self.lat <= 90:
+            errors["lat"] = "Enlem -90 ile 90 arasında olmalıdır."
+        if self.lon is not None and not -180 <= self.lon <= 180:
+            errors["lon"] = "Boylam -180 ile 180 arasında olmalıdır."
+        if errors:
+            raise ValidationError(errors)
+
 
 class Planting(models.Model):
     """One crop on one parcel in one year (the yearly notebook entry)."""
@@ -138,8 +151,15 @@ class Planting(models.Model):
         verbose_name_plural = "ekimler"
 
     def clean(self):
+        errors = {}
+        if self.year is not None and not 1900 <= self.year <= 2200:
+            errors["year"] = "Yıl 1900 ile 2200 arasında olmalıdır."
+        if self.decare is not None and self.decare < 0:
+            errors["decare"] = "Dönüm negatif olamaz."
         if self.planted_on and self.harvested_on and self.planted_on > self.harvested_on:
-            raise ValidationError({"harvested_on": "Hasat tarihi ekim tarihinden önce olamaz."})
+            errors["harvested_on"] = "Hasat tarihi ekim tarihinden önce olamaz."
+        if errors:
+            raise ValidationError(errors)
 
     def __str__(self):
         return f"{self.year} · {self.crop} · {self.parcel.cadastral_no}"
@@ -171,6 +191,17 @@ class Norm(UserScopedModel):
     def __str__(self):
         return f"{self.year} · {self.crop} · {self.item}"
 
+    def clean(self):
+        errors = {}
+        if self.year is not None and not 1900 <= self.year <= 2200:
+            errors["year"] = "Yıl 1900 ile 2200 arasında olmalıdır."
+        if self.rate_kg_da is not None and self.rate_kg_da < 0:
+            errors["rate_kg_da"] = "Doz negatif olamaz."
+        if self.unit_price is not None and self.unit_price < 0:
+            errors["unit_price"] = "Birim fiyat negatif olamaz."
+        if errors:
+            raise ValidationError(errors)
+
 
 class Application(models.Model):
     """Input used on a planting (fertilizer, pesticide, labour, irrigation)."""
@@ -197,6 +228,17 @@ class Application(models.Model):
     def __str__(self):
         return f"{self.planting} · {self.item or self.get_kind_display()}"
 
+    def clean(self):
+        errors = {}
+        for field in ("rate_kg_da", "quantity_kg"):
+            value = getattr(self, field)
+            if value is not None and value < 0:
+                errors[field] = "Değer negatif olamaz."
+        if self.amount_try is not None and self.amount_try < 0:
+            errors["amount_try"] = "Tutar negatif olamaz."
+        if errors:
+            raise ValidationError(errors)
+
 
 class Harvest(models.Model):
     planting = models.ForeignKey(Planting, verbose_name="ekim", on_delete=models.CASCADE, related_name="harvests")
@@ -213,6 +255,21 @@ class Harvest(models.Model):
         verbose_name = "hasat"
         verbose_name_plural = "hasatlar"
 
+    def clean(self):
+        errors = {}
+        for field in ("kg_per_da", "total_kg"):
+            value = getattr(self, field)
+            if value is not None and value < 0:
+                errors[field] = "Miktar negatif olamaz."
+        if self.moisture_pct is not None and not 0 <= self.moisture_pct <= 100:
+            errors["moisture_pct"] = "Nem oranı 0 ile 100 arasında olmalıdır."
+        for field in ("price_per_kg", "revenue_try"):
+            value = getattr(self, field)
+            if value is not None and value < 0:
+                errors[field] = "Değer negatif olamaz."
+        if errors:
+            raise ValidationError(errors)
+
 
 class Cost(models.Model):
     planting = models.ForeignKey(Planting, verbose_name="ekim", on_delete=models.CASCADE, related_name="costs")
@@ -226,6 +283,17 @@ class Cost(models.Model):
     class Meta:
         verbose_name = "maliyet"
         verbose_name_plural = "maliyetler"
+
+    def clean(self):
+        errors = {}
+        if self.quantity is not None and self.quantity < 0:
+            errors["quantity"] = "Miktar negatif olamaz."
+        for field in ("unit_price", "amount_try"):
+            value = getattr(self, field)
+            if value is not None and value < 0:
+                errors[field] = "Değer negatif olamaz."
+        if errors:
+            raise ValidationError(errors)
 
 
 class Measurement(UserScopedModel):
