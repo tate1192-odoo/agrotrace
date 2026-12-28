@@ -1,0 +1,40 @@
+{% extends "core/base.html" %}
+{% block title %}Ürünler{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Ürünler</h1>
+    <p class="subtitle">Ekim ve normlarda seçilecek ürün kataloğu.</p>
+  </div>
+  <a class="button" href="{% url 'crop_new' %}">＋ Yeni ürün</a>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr><th>Ürün</th><th class="right">Ekim</th><th class="right">Norm</th><th></th></tr>
+    </thead>
+    <tbody>
+    {% for c in crops %}
+      <tr>
+        <td><b>{{ c.name }}</b></td>
+        <td class="right">{{ c.planting_count }}</td>
+        <td class="right">{{ c.norm_count }}</td>
+        <td class="right actions">
+          <a href="{% url 'crop_edit' c.pk %}">Düzenle</a>
+          {% if not c.planting_count and not c.norm_count %}
+          <form method="post" action="{% url 'crop_delete' c.pk %}" onsubmit="return confirm('Silinsin mi?')">{% csrf_token %}
+            <button type="submit" class="link-btn">Sil</button>
+          </form>
+          {% else %}
+          <span class="muted-note">kullanımda</span>
+          {% endif %}
+        </td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="4">Henüz ürün yok. Sağ üstteki “＋ Yeni ürün” ile ekle.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
