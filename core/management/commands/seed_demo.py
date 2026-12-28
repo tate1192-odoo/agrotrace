@@ -1,7 +1,7 @@
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from core.models import Application, Block, Harvest, Norm, Parcel, Planting, User
+from core.models import Application, Block, Crop, Harvest, Norm, Parcel, Planting, User
 
 PASSWORD = "argo"
 
@@ -21,6 +21,7 @@ class Command(BaseCommand):
         user.save()
 
         block, _ = Block.objects.get_or_create(user=user, name="Pazarsu")
+        nohut, _ = Crop.objects.get_or_create(user=user, name="nohut")
         p1, _ = Parcel.objects.get_or_create(
             user=user, cadastral_no="900/1",
             defaults={"locality": "Pazarsu", "block": block, "kind": Parcel.Kind.FIELD, "decare": 30.0, "elevation_m": 1680, "slope_pct": 1.2, "aspect": "KD", "climate_cell": Parcel.ClimateCell.MERKEZ},
@@ -31,20 +32,20 @@ class Command(BaseCommand):
         )
         for parcel in (p1, p2):
             Planting.objects.get_or_create(
-                parcel=parcel, year=2027, crop="nohut",
+                parcel=parcel, year=2027, crop=nohut,
                 defaults={"status": Planting.Status.PLAN, "decare": parcel.decare, "note": "Sadece demo"},
             )
         norms = [
-            ("nohut", "tohum", Norm.Kind.SEED, 12.0, 100),
-            ("nohut", "DAP", Norm.Kind.FERTILIZER, 10.0, 20),
-            ("nohut", "Amonyum sülfat", Norm.Kind.FERTILIZER, 15.0, 15),
+            ("tohum", Norm.Kind.SEED, 12.0, 100),
+            ("DAP", Norm.Kind.FERTILIZER, 10.0, 20),
+            ("Amonyum sülfat", Norm.Kind.FERTILIZER, 15.0, 15),
         ]
-        for crop, item, kind, rate, price in norms:
+        for item, kind, rate, price in norms:
             Norm.objects.get_or_create(
-                user=user, year=2027, crop=crop, item=item,
+                user=user, year=2027, crop=nohut, item=item,
                 defaults={"kind": kind, "rate_kg_da": rate, "unit_price": price, "note": "Demo değeri"},
             )
-        first_planting = Planting.objects.filter(parcel=p1, year=2027, crop="nohut").first()
+        first_planting = Planting.objects.filter(parcel=p1, year=2027, crop=nohut).first()
         if first_planting:
             Application.objects.get_or_create(
                 planting=first_planting, item="DAP",

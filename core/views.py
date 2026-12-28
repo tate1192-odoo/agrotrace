@@ -1,25 +1,21 @@
-import logging
 from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
-from django.db import DatabaseError, connection
 from django.db.models import Count, Max, Min, Sum
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from . import climate as climate_data
 from .forms import (
     ApplicationForm, CostForm, HarvestForm, LoginForm, NormForm,
     ParcelForm, PlantingForm, clean_phone,
 )
 from .models import Application, Cost, DailyClimate, Harvest, HourlySoilClimate, Norm, Parcel, Planting
-
-logger = logging.getLogger(__name__)
-
 
 def login_view(request):
     if request.user.is_authenticated:
@@ -59,20 +55,17 @@ def csrf_failure(request, reason=""):
     return render(request, "core/csrf.html", {"reason": reason}, status=403)
 
 
-def _climate_window_summary(limit=8):
-    """Last N harvest years from the v_climate_window view (merkez station, calibrated)."""
-    try:
-        with connection.cursor() as cur:
-            cur.execute(
-                "SELECT year, rain_mm, kg_da_equivalent, spring_mm, autumn_mm, winter_mm, early_summer_mm, gdd5_apr_jun, hot_days "
-                "FROM v_climate_window ORDER BY year DESC LIMIT %s",
-                [limit],
-            )
-            columns = [c[0] for c in cur.description]
-            return [dict(zip(columns, row)) for row in cur.fetchall()]
-    except DatabaseError:
-        logger.exception("v_climate_window could not be read")
-        return []
+def _window_station_for(user):
+    """Calibrated station matching the user's parcels (most common cell first)."""
+    cells = (
+        Parcel.objects.filter(user=user)
+        .exclude(climate_cell="")
+        .values("climate_cell")
+        .annotate(total=Count("id"))
+        .order_by("-total")
+        .values_list("climate_cell", flat=True)
+    )
+    return climate_data.pick_station(cells)
 
 
 @login_required
@@ -88,10 +81,13 @@ def dashboard(request):
         "meadows": parcels.filter(kind=Parcel.Kind.MEADOW).count(),
         "plantings": plantings.exclude(status=Planting.Status.CANCELLED).count(),
     }
+    window_station = _window_station_for(request.user)
     return render(request, "core/dashboard.html", {
         "stats": stats,
         "plantings": plantings.select_related("parcel")[:5],
-        "window": _climate_window_summary(8),
+        "window": climate_data.climate_window(window_station, 8),
+        "window_station": window_station,
+        "window_calibration": climate_data.CALIBRATIONS[window_station],
     })
 
 
@@ -144,32 +140,34 @@ def order_list(request):
         plantings = (
             Planting.objects.filter(parcel__user=request.user, year=selected)
             .exclude(status=Planting.Status.CANCELLED)
-            .select_related("parcel")
+            .select_related("parcel", "crop")
         )
         for planting in plantings:
-            plantings_by_crop[planting.crop].append(planting)
+            plantings_by_crop[planting.crop_id].append(planting)
 
-        norms = Norm.objects.filter(user=request.user, year=selected).order_by("crop", "kind", "item")
+        norms = Norm.objects.filter(user=request.user, year=selected).select_related("crop").order_by("crop__name", "kind", "item")
         for norm in norms:
-            crop_plantings = plantings_by_crop.get(norm.crop, [])
+            crop_plantings = plantings_by_crop.get(norm.crop_id, [])
             decares = sum(
-                p.decare if p.decare is not None else (p.parcel.decare or 0)
-                for p in crop_plantings
+                (
+                    p.decare if p.decare is not None else (p.parcel.decare or Decimal("0"))
+                    for p in crop_plantings
+                ),
+                Decimal("0"),
             )
             if decares <= 0:
                 continue
-            quantity = decares * (norm.rate_kg_da or 0)
+            quantity = decares * (norm.rate_kg_da or Decimal("0"))
             unit_price = norm.unit_price or Decimal("0")
-            amount = (Decimal(str(quantity)) * unit_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             rows.append({
                 "crop": norm.crop,
                 "kind": norm.get_kind_display(),
                 "item": norm.item,
                 "parcel_count": len(crop_plantings),
-                "decares": round(decares, 2),
-                "quantity": round(quantity, 1),
+                "decares": decares.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+                "quantity": quantity.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP),
                 "unit_price": norm.unit_price,
-                "amount": amount,
+                "amount": (quantity * unit_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
             })
     return render(request, "core/order_list.html", {
         "years": years,
@@ -189,7 +187,7 @@ RECORD_KINDS = {
         "singular": "Ekim",
         "model": Planting,
         "form": PlantingForm,
-        "list": lambda user: Planting.objects.filter(parcel__user=user).select_related("parcel").order_by("-year", "parcel__cadastral_no"),
+        "list": lambda user: Planting.objects.filter(parcel__user=user).select_related("parcel", "crop").order_by("-year", "parcel__cadastral_no"),
         "lookup": lambda user: {"parcel__user": user},
         "columns": [
             ("Yıl", lambda o: o.year, True),
@@ -207,7 +205,7 @@ RECORD_KINDS = {
         "singular": "Norm",
         "model": Norm,
         "form": NormForm,
-        "list": lambda user: Norm.objects.filter(user=user).order_by("-year", "crop", "kind", "item"),
+        "list": lambda user: Norm.objects.filter(user=user).select_related("crop").order_by("-year", "crop__name", "kind", "item"),
         "lookup": lambda user: {"user": user},
         "columns": [
             ("Yıl", lambda o: o.year, True),
@@ -270,6 +268,7 @@ RECORD_KINDS = {
             ("Yıl", lambda o: o.planting.year, True),
             ("Parsel", lambda o: f"{o.planting.parcel.cadastral_no} · {o.planting.parcel.locality}", False),
             ("Ürün", lambda o: o.planting.crop, False),
+            ("Tarih", lambda o: _date(o.date), False),
             ("Kalem", lambda o: o.item, False),
             ("Birim", lambda o: o.unit, False),
             ("Miktar", lambda o: o.quantity, True),
@@ -389,7 +388,7 @@ def api_records(request):
             "year": p.year,
             "parcel": p.parcel.cadastral_no,
             "locality": p.parcel.locality,
-            "crop": p.crop,
+            "crop": p.crop.name,
         }
         rows.append({
             **base,
@@ -442,7 +441,7 @@ def api_records(request):
             rows.append({
                 **base,
                 "kind": "Maliyet",
-                "date": "",
+                "date": c.date.isoformat() if c.date else "",
                 "item": c.item,
                 "decare": None,
                 "rate_kg_da": None,
@@ -464,8 +463,16 @@ def climate(request):
         .annotate(records=Count("id"), first=Min("date"), last=Max("date"))
         .order_by("station")
     )
+    station_names = [s["station"] for s in stations]
+    station = request.GET.get("station", "")
+    if station not in station_names:
+        station = climate_data.pick_station(station_names)
+    calibration = climate_data.CALIBRATIONS.get(station)
     return render(request, "core/climate.html", {
         "stations": stations,
+        "station": station,
         "hourly_count": HourlySoilClimate.objects.count(),
-        "window": _climate_window_summary(15),
+        "window": climate_data.climate_window(station, 15),
+        "calibration": calibration,
+        "calibrated_stations": list(climate_data.CALIBRATIONS),
     })

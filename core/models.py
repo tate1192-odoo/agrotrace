@@ -52,6 +52,38 @@ class UserScopedModel(models.Model):
         abstract = True
 
 
+def normalize_crop_name(value):
+    """Canonical crop spelling: trimmed, single-spaced, lowercase."""
+    return " ".join((value or "").split()).lower()
+
+
+class Crop(UserScopedModel):
+    """Per-user crop catalogue. Plantings and norms reference it by FK.
+
+    Keyed by normalized name so 'Nohut'/'nohut'/'nohut ' can never split into
+    two crops the order list fails to match together.
+    """
+    name = models.CharField("ürün", max_length=60)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "name"], name="crop_unique")]
+        ordering = ["name"]
+        verbose_name = "ürün"
+        verbose_name_plural = "ürünler"
+
+    def clean(self):
+        self.name = normalize_crop_name(self.name)
+        if not self.name:
+            raise ValidationError({"name": "Ürün adı zorunlu."})
+
+    def save(self, *args, **kwargs):
+        self.name = normalize_crop_name(self.name)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+
 class Block(UserScopedModel):
     name = models.CharField("ad", max_length=80)
     direction = models.CharField("yön", max_length=120, blank=True)
@@ -83,7 +115,7 @@ class Parcel(UserScopedModel):
     block = models.ForeignKey(Block, verbose_name="blok", null=True, blank=True, on_delete=models.SET_NULL, related_name="parcels")
     kind = models.CharField("nitelik", max_length=10, choices=Kind.choices, default=Kind.FIELD)
     cadastre_m2 = models.FloatField("kadastro m²", null=True, blank=True)
-    decare = models.FloatField("dönüm", null=True, blank=True)
+    decare = models.DecimalField("dönüm", max_digits=10, decimal_places=2, null=True, blank=True)
     elevation_m = models.FloatField("rakım (m)", null=True, blank=True)
     slope_pct = models.FloatField("eğim (%)", null=True, blank=True)
     aspect = models.CharField("bakı yönü", max_length=10, blank=True)
@@ -114,6 +146,8 @@ class Parcel(UserScopedModel):
 
     def clean(self):
         errors = {}
+        if self.block_id and self.user_id and self.block.user_id != self.user_id:
+            errors["block"] = "Blok bu kullanıcıya ait değil."
         if self.decare is not None and self.decare < 0:
             errors["decare"] = "Dönüm negatif olamaz."
         if self.slope_pct is not None and not 0 <= self.slope_pct <= 100:
@@ -134,11 +168,11 @@ class Planting(models.Model):
         HARVESTED = "harvested", "Hasat"
         CANCELLED = "cancelled", "İptal"
 
-    parcel = models.ForeignKey(Parcel, on_delete=models.CASCADE, related_name="plantings")
+    parcel = models.ForeignKey(Parcel, on_delete=models.PROTECT, related_name="plantings")
     year = models.IntegerField("yıl")
-    crop = models.CharField("ürün", max_length=60)
+    crop = models.ForeignKey(Crop, verbose_name="ürün", on_delete=models.PROTECT, related_name="plantings")
     variety = models.CharField("çeşit", max_length=80, blank=True)
-    decare = models.FloatField("dönüm (o yıl)", null=True, blank=True)
+    decare = models.DecimalField("dönüm (o yıl)", max_digits=10, decimal_places=2, null=True, blank=True)
     planted_on = models.DateField("ekim tarihi", null=True, blank=True)
     harvested_on = models.DateField("hasat tarihi", null=True, blank=True)
     status = models.CharField("durum", max_length=10, choices=Status.choices, default=Status.PLAN)
@@ -158,6 +192,8 @@ class Planting(models.Model):
             errors["decare"] = "Dönüm negatif olamaz."
         if self.planted_on and self.harvested_on and self.planted_on > self.harvested_on:
             errors["harvested_on"] = "Hasat tarihi ekim tarihinden önce olamaz."
+        if self.crop_id and self.parcel_id and self.crop.user_id != self.parcel.user_id:
+            errors["crop"] = "Ürün bu kullanıcıya ait değil."
         if errors:
             raise ValidationError(errors)
 
@@ -175,16 +211,16 @@ class Norm(UserScopedModel):
         OTHER = "other", "Diğer"
 
     year = models.IntegerField("yıl")
-    crop = models.CharField("ürün", max_length=60)
+    crop = models.ForeignKey(Crop, verbose_name="ürün", on_delete=models.PROTECT, related_name="norms")
     item = models.CharField("kalem", max_length=60)
     kind = models.CharField("tür", max_length=10, choices=Kind.choices, default=Kind.FERTILIZER)
-    rate_kg_da = models.FloatField("doz (kg/da)")
+    rate_kg_da = models.DecimalField("doz (kg/da)", max_digits=8, decimal_places=2)
     unit_price = models.DecimalField("birim fiyat", max_digits=12, decimal_places=2, null=True, blank=True)
     note = models.TextField("not", blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["user", "year", "crop", "item"], name="norm_unique")]
-        ordering = ["-year", "crop", "kind", "item"]
+        ordering = ["-year", "crop__name", "kind", "item"]
         verbose_name = "norm"
         verbose_name_plural = "normlar"
 
@@ -199,6 +235,8 @@ class Norm(UserScopedModel):
             errors["rate_kg_da"] = "Doz negatif olamaz."
         if self.unit_price is not None and self.unit_price < 0:
             errors["unit_price"] = "Birim fiyat negatif olamaz."
+        if self.crop_id and self.user_id and self.crop.user_id != self.user_id:
+            errors["crop"] = "Ürün bu kullanıcıya ait değil."
         if errors:
             raise ValidationError(errors)
 
@@ -215,8 +253,8 @@ class Application(models.Model):
     date = models.DateField("tarih", null=True, blank=True)
     kind = models.CharField("tür", max_length=10, choices=Kind.choices, default=Kind.FERTILIZER)
     item = models.CharField("kalem", max_length=80, blank=True)
-    rate_kg_da = models.FloatField("doz (kg/da)", null=True, blank=True)
-    quantity_kg = models.FloatField("miktar (kg)", null=True, blank=True)
+    rate_kg_da = models.DecimalField("doz (kg/da)", max_digits=10, decimal_places=2, null=True, blank=True)
+    quantity_kg = models.DecimalField("miktar (kg)", max_digits=10, decimal_places=2, null=True, blank=True)
     amount_try = models.DecimalField("tutar (TL)", max_digits=12, decimal_places=2, null=True, blank=True)
     note = models.TextField("not", blank=True)
 
@@ -236,6 +274,12 @@ class Application(models.Model):
                 errors[field] = "Değer negatif olamaz."
         if self.amount_try is not None and self.amount_try < 0:
             errors["amount_try"] = "Tutar negatif olamaz."
+        if self.date and self.planting_id:
+            planting = self.planting
+            if planting.planted_on and self.date < planting.planted_on:
+                errors["date"] = "Uygulama tarihi ekim tarihinden önce olamaz."
+            elif planting.harvested_on and self.date > planting.harvested_on:
+                errors["date"] = "Uygulama tarihi hasat tarihinden sonra olamaz."
         if errors:
             raise ValidationError(errors)
 
@@ -243,8 +287,8 @@ class Application(models.Model):
 class Harvest(models.Model):
     planting = models.ForeignKey(Planting, verbose_name="ekim", on_delete=models.CASCADE, related_name="harvests")
     date = models.DateField("tarih", null=True, blank=True)
-    kg_per_da = models.FloatField("kg/da", null=True, blank=True)
-    total_kg = models.FloatField("toplam kg", null=True, blank=True)
+    kg_per_da = models.DecimalField("kg/da", max_digits=10, decimal_places=2, null=True, blank=True)
+    total_kg = models.DecimalField("toplam kg", max_digits=10, decimal_places=2, null=True, blank=True)
     moisture_pct = models.FloatField("nem (%)", null=True, blank=True)
     price_per_kg = models.DecimalField("TL/kg", max_digits=10, decimal_places=2, null=True, blank=True)
     revenue_try = models.DecimalField("gelir (TL)", max_digits=14, decimal_places=2, null=True, blank=True)
@@ -267,15 +311,18 @@ class Harvest(models.Model):
             value = getattr(self, field)
             if value is not None and value < 0:
                 errors[field] = "Değer negatif olamaz."
+        if self.date and self.planting_id and self.planting.planted_on and self.date < self.planting.planted_on:
+            errors["date"] = "Hasat tarihi ekim tarihinden önce olamaz."
         if errors:
             raise ValidationError(errors)
 
 
 class Cost(models.Model):
     planting = models.ForeignKey(Planting, verbose_name="ekim", on_delete=models.CASCADE, related_name="costs")
+    date = models.DateField("tarih", null=True, blank=True)
     item = models.CharField("kalem", max_length=100)
     unit = models.CharField("birim", max_length=20, blank=True)
-    quantity = models.FloatField("miktar", null=True, blank=True)
+    quantity = models.DecimalField("miktar", max_digits=10, decimal_places=2, null=True, blank=True)
     unit_price = models.DecimalField("birim fiyat", max_digits=12, decimal_places=2, null=True, blank=True)
     amount_try = models.DecimalField("tutar (TL)", max_digits=14, decimal_places=2, null=True, blank=True)
     note = models.TextField("not", blank=True)
@@ -315,6 +362,10 @@ class Measurement(UserScopedModel):
         ordering = ["-date"]
         verbose_name = "ölçüm"
         verbose_name_plural = "ölçümler"
+
+    def clean(self):
+        if self.parcel_id and self.user_id and self.parcel.user_id != self.user_id:
+            raise ValidationError({"parcel": "Parsel bu kullanıcıya ait değil."})
 
 
 class DailyClimate(models.Model):
@@ -360,3 +411,7 @@ class Document(UserScopedModel):
     class Meta:
         verbose_name = "belge"
         verbose_name_plural = "belgeler"
+
+    def clean(self):
+        if self.parcel_id and self.user_id and self.parcel.user_id != self.user_id:
+            raise ValidationError({"parcel": "Parsel bu kullanıcıya ait değil."})
