@@ -1,35 +1,35 @@
-/* AgroTrace OWL widgets — Odoo's OWL framework powers reactive form relations. */
+/* AgroTrace OWL widgets — Odoo v20 OWL 3 powers reactive form relations. */
 (function () {
   "use strict";
   if (typeof owl === "undefined") return;
-  const { Component, mount, xml, useState, onMounted, onWillUnmount } = owl;
+  const { Component, mount, xml, proxy, useProps, onMounted, onWillUnmount } = owl;
 
   class PlantingRelations extends Component {
     static template = xml`
       <div class="relation-info">
         <div class="relation-item">
           <span class="relation-label">Yıl</span>
-          <span class="relation-value" id="auto-year" t-esc="state.year"></span>
+          <span class="relation-value" id="auto-year" t-out="this.state.year"></span>
           <span class="relation-note">otomatik</span>
         </div>
         <div class="relation-item">
           <span class="relation-label">Dönüm</span>
-          <span class="relation-value" id="auto-decare" t-esc="state.decare"></span>
+          <span class="relation-value" id="auto-decare" t-out="this.state.decare"></span>
           <span class="relation-note">parselden</span>
         </div>
       </div>`;
 
-    static props = [
+    props = useProps([
       "parcelDecares",
       "isNew",
       "currentYear",
       "initialYear",
       "initialDecare",
-    ];
+    ]);
 
     setup() {
       const props = this.props;
-      this.state = useState({
+      this.state = proxy({
         year:
           props.isNew || props.initialYear == null
             ? props.currentYear

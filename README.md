@@ -44,7 +44,7 @@ Giriş: `seed_demo` yeni demo kullanıcısı oluşturduğunda rastgele bir parol
 - `core/tests.py` — form scope, ürün kataloğu, kullanıcı sınırı, silme koruması, sipariş listesi hesabı, tarih doğrulaması ve iklim penceresi testleri
 - `core/management/commands/` — `seed_demo, seed_parcels, seed_climate`
 - `templates/core/`, `static/core/agrotrace.css` — `theme` çerezi ile dark/light
-- `static/core/vendor/owl.js`, `static/core/js/agrotrace.js` — Odoo OWL (2.8.4) ile ekim formundaki reaktif yıl/parsel dönümü ilişki widget'ı (`PlantingRelations`); OWL yalnızca ihtiyaç duyan sayfada yüklenir
+- `static/core/vendor/owl.js`, `static/core/js/agrotrace.js` — Odoo v20 OWL (3.0.0-beta.2) ile ekim formundaki reaktif yıl/parsel dönümü ilişki widget'ı (`PlantingRelations`, `useProps` + `proxy`); OWL yalnızca ihtiyaç duyan sayfada yüklenir
 - `core/migrations/0004_crop_catalogue.py` — metin `crop` alanlarını `Crop` FK'sine taşıyan veri migration'ı (varyantları birleştirir); `0006` eski `v_climate_window` görünümünü kaldırır (hesap artık `core/climate.py`'de)
 - `sample/` — jenerik örnek CSV'ler
 
