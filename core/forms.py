@@ -1,8 +1,11 @@
-import re
-
 from django import forms
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 
-from .models import Application, Block, Cost, Crop, Harvest, Norm, Parcel, Planting, normalize_crop_name
+from .models import (
+    Application, Block, Cost, Crop, Harvest, Norm, Parcel, Planting,
+    normalize_crop_name, normalize_phone,
+)
 
 
 def clean_phone(phone):
@@ -10,11 +13,9 @@ def clean_phone(phone):
 
     '0555 000 00 00', '+90 555 000 00 00', '(555) 000-0000' → '5550000000'
     """
-    digits = re.sub(r"[^0-9]", "", phone or "")
-    if len(digits) == 12 and digits.startswith("90"):
-        digits = digits[2:]
-    if len(digits) == 11 and digits.startswith("0"):
-        digits = digits[1:]
+    digits = normalize_phone(phone)
+    if len(digits) != 10 or not digits.startswith("5"):
+        raise forms.ValidationError("Geçerli bir 5XX XXX XX XX cep telefonu yazın.")
     return digits
 
 
@@ -28,6 +29,9 @@ class LoginForm(forms.Form):
         label="Şifre",
         widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}),
     )
+
+    def clean_phone(self):
+        return clean_phone(self.cleaned_data["phone"])
 
 
 class ParcelForm(forms.ModelForm):
@@ -96,23 +100,52 @@ class CropFormMixin:
                 order.append("new_crop")
         self.order_fields(order)
 
+    def clean_crop(self):
+        crop = self.cleaned_data.get("crop")
+        if crop is not None:
+            return crop
+        new_name = normalize_crop_name(self.data.get("new_crop") or "")
+        if new_name and self.user is not None:
+            # Keep validation side-effect free; save() resolves this to a
+            # persisted Crop row after every form field has validated.
+            return Crop(user=self.user, name=new_name)
+        return crop
+
+    def _get_validation_exclusions(self):
+        exclude = super()._get_validation_exclusions()
+        if normalize_crop_name(self.data.get("new_crop") or "") and not self.data.get("crop"):
+            exclude.add("crop")
+        return exclude
+
     def clean(self):
         cleaned_data = super().clean()
-        if self.errors:
-            return cleaned_data
         new_name = normalize_crop_name(cleaned_data.get("new_crop") or "")
         crop = cleaned_data.get("crop")
-        if new_name and crop:
+        if new_name and crop and crop.pk:
             self.add_error("new_crop", "Ürün seçtiniz; yeni ürün alanını boş bırakın.")
         elif new_name:
             if self.user is None:
                 self.add_error("new_crop", "Yeni ürün eklemek için kullanıcı gerekli.")
             else:
-                crop, _ = Crop.objects.get_or_create(user=self.user, name=new_name)
-                cleaned_data["crop"] = crop
+                cleaned_data["new_crop"] = new_name
         elif crop is None:
             self.add_error("crop", "Ürün seçin ya da yeni ürün adı yazın.")
         return cleaned_data
+
+    def save(self, commit=True):
+        """Create a new crop only when the parent form is actually saved."""
+        with transaction.atomic():
+            obj = super().save(commit=False)
+            new_name = self.cleaned_data.get("new_crop") or ""
+            if new_name:
+                if self.user is None:
+                    raise DjangoValidationError("Yeni ürün eklemek için kullanıcı gerekli.")
+                crop, _ = Crop.objects.get_or_create(user=self.user, name=new_name)
+                obj.crop = crop
+            if commit:
+                obj.save()
+                self.save_m2m()
+        return obj
 
 
 class PlantingForm(CropFormMixin, forms.ModelForm):

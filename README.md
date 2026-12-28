@@ -12,7 +12,7 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python manage.py runserver 127.0.0.1:8000
 ```
 
-Giriş: demo kullanıcı telefonu `555 000 00 00` (süper kullanıcı, `/admin/` dahil). Parola `seed_demo` çıktısında yazılır; repoda saklanmaz. DB `agrotrace` (PostgreSQL, peer auth, `.env`).
+Giriş: `seed_demo` yeni demo kullanıcısı oluşturduğunda rastgele bir parola üretip çıktıda gösterir. Mevcut kullanıcının parolası tekrar çalıştırmada değiştirilmez; yeni parola üretmek için `seed_demo --reset-password` kullanılır. Demo kullanıcı süper kullanıcıdır (`/admin/` dahil). DB `agrotrace` (PostgreSQL, peer auth, `.env`).
 
 `DEBUG` varsayılanı `0`'dır; yerel geliştirmede `.env` içinde `DEBUG=1` gerekir. `DEBUG=0` iken `SECRET_KEY` boşsa uygulama açılmaz. Reverse proxy arkasında `BEHIND_PROXY=1`, HTTPS için `COOKIE_SECURE=1` ve `CSRF_TRUSTED_ORIGINS` `.env`'den verilir.
 

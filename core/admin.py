@@ -1,14 +1,87 @@
+from django import forms
 from django.contrib import admin
+from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
+from django.contrib.auth.forms import ReadOnlyPasswordHashField
+from django.core.exceptions import ValidationError
+from django.contrib.auth.password_validation import validate_password
 
 from .models import (
     Application, Block, Cost, Crop, DailyClimate, Document, Harvest,
     HourlySoilClimate, Measurement, Norm, Parcel, Planting,
     User,
 )
+from .models import normalize_phone
+
+
+class AgroUserCreationForm(forms.ModelForm):
+    password1 = forms.CharField(label="şifre", widget=forms.PasswordInput)
+    password2 = forms.CharField(label="şifre tekrarı", widget=forms.PasswordInput)
+
+    class Meta:
+        model = User
+        fields = ("phone", "name", "email", "is_active", "is_staff", "is_superuser")
+
+    def clean_phone(self):
+        phone = normalize_phone(self.cleaned_data["phone"])
+        if len(phone) != 10 or not phone.startswith("5"):
+            raise ValidationError("Geçerli bir 5XX XXX XX XX cep telefonu yazın.")
+        if User.objects.filter(phone=phone).exists():
+            raise ValidationError("Bu telefon zaten kayıtlı.")
+        return phone
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("password1") != cleaned.get("password2"):
+            raise ValidationError("Şifreler eşleşmiyor.")
+        if cleaned.get("password1"):
+            validate_password(cleaned["password1"], user=self.instance)
+        return cleaned
+
+    def save(self, commit=True):
+        user = super().save(commit=False)
+        user.phone = self.cleaned_data["phone"]
+        user.set_password(self.cleaned_data["password1"])
+        if commit:
+            user.save()
+        return user
+
+
+class AgroUserChangeForm(forms.ModelForm):
+    password = ReadOnlyPasswordHashField(label="şifre")
+
+    class Meta:
+        model = User
+        fields = (
+            "phone", "name", "email", "password", "is_active", "is_staff",
+            "is_superuser", "groups", "user_permissions",
+        )
+
+    def clean_phone(self):
+        phone = normalize_phone(self.cleaned_data["phone"])
+        if len(phone) != 10 or not phone.startswith("5"):
+            raise ValidationError("Geçerli bir 5XX XXX XX XX cep telefonu yazın.")
+        if User.objects.filter(phone=phone).exclude(pk=self.instance.pk).exists():
+            raise ValidationError("Bu telefon zaten kayıtlı.")
+        return phone
 
 
 @admin.register(User)
-class UserAdmin(admin.ModelAdmin):
+class UserAdmin(DjangoUserAdmin):
+    add_form = AgroUserCreationForm
+    form = AgroUserChangeForm
+    ordering = ("phone",)
+    fieldsets = (
+        (None, {"fields": ("phone", "password")}),
+        ("Kişisel bilgi", {"fields": ("name", "email")}),
+        ("Yetkiler", {"fields": ("is_active", "is_staff", "is_superuser", "groups", "user_permissions")}),
+        ("Önemli tarihler", {"fields": ("last_login", "date_joined")}),
+    )
+    add_fieldsets = (
+        (None, {
+            "classes": ("wide",),
+            "fields": ("phone", "name", "email", "password1", "password2", "is_active", "is_staff", "is_superuser"),
+        }),
+    )
     list_display = ("phone", "name", "email", "is_staff", "is_active")
     search_fields = ("phone", "name")
     list_filter = ("is_staff", "is_active")

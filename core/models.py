@@ -5,11 +5,22 @@ from django.db import models
 from django.utils import timezone
 
 
+def normalize_phone(value):
+    """Return a Turkish mobile number in canonical ``5xxxxxxxxx`` form."""
+    digits = "".join(character for character in str(value or "") if character.isdigit())
+    if len(digits) == 12 and digits.startswith("90"):
+        digits = digits[2:]
+    if len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
+    return digits
+
+
 class UserManager(BaseUserManager):
     def create_user(self, phone, password=None, **extra):
-        if not phone:
-            raise ValueError("Phone is required.")
-        user = self.model(phone=str(phone).strip(), **extra)
+        phone = normalize_phone(phone)
+        if len(phone) != 10 or not phone.startswith("5"):
+            raise ValueError("A valid Turkish mobile phone is required.")
+        user = self.model(phone=phone, **extra)
         user.set_password(password or None)
         user.save(using=self._db)
         return user
@@ -39,6 +50,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     class Meta:
         verbose_name = "kullanıcı"
         verbose_name_plural = "kullanıcılar"
+
+    def save(self, *args, **kwargs):
+        self.phone = normalize_phone(self.phone)
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.name} ({self.phone})"

@@ -4,6 +4,8 @@ from decimal import Decimal, ROUND_HALF_UP
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
+from django.db import transaction
 from django.db.models import Count, Max, Min, Sum
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -13,7 +15,7 @@ from django.views.decorators.http import require_POST
 from . import climate as climate_data
 from .forms import (
     ApplicationForm, CostForm, HarvestForm, LoginForm, NormForm,
-    ParcelForm, PlantingForm, clean_phone,
+    ParcelForm, PlantingForm,
 )
 from .models import Application, Cost, DailyClimate, Harvest, HourlySoilClimate, Norm, Parcel, Planting
 
@@ -24,15 +26,30 @@ def login_view(request):
     if request.method == "POST":
         form = LoginForm(request.POST)
         if form.is_valid():
-            phone = clean_phone(form.cleaned_data["phone"])
+            phone = form.cleaned_data["phone"]
+            rate_key = f"agrotrace:login:{request.META.get('REMOTE_ADDR', '')}:{phone}"
+            attempts = cache.get(rate_key, 0)
+            if attempts >= 5:
+                error = "Çok fazla başarısız deneme. Lütfen 15 dakika sonra tekrar deneyin."
+                return render(request, "core/login.html", {
+                    "form": form,
+                    "error": error,
+                    "next": request.POST.get("next") or request.GET.get("next", ""),
+                })
             user = authenticate(request, username=phone, password=form.cleaned_data["password"])
             if user is not None:
+                cache.delete(rate_key)
                 login(request, user)
                 next_url = request.POST.get("next") or ""
-                if next_url and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
+                if next_url and url_has_allowed_host_and_scheme(
+                    next_url,
+                    allowed_hosts={request.get_host()},
+                    require_https=request.is_secure(),
+                ):
                     return redirect(next_url)
                 return redirect("dashboard")
-            error = "Telefon veya şifre yanlış. Telefonu 5XX XXX XX XX gibi, şifreyi küçük harflerle yaz."
+            cache.set(rate_key, attempts + 1, 15 * 60)
+            error = "Telefon veya şifre yanlış."
         else:
             error = "Telefon ve şifre zorunlu."
     else:
@@ -288,12 +305,13 @@ def _kind_config(kind):
 
 
 def _save_record(config, form, user):
-    if config["model"] is Norm:
-        obj = form.save(commit=False)
-        obj.user = user
-        obj.save()
-    else:
-        form.save()
+    with transaction.atomic():
+        if config["model"] is Norm:
+            obj = form.save(commit=False)
+            obj.user = user
+            obj.save()
+        else:
+            form.save()
 
 
 @login_required
