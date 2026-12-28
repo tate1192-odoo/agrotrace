@@ -1,4 +1,5 @@
 {% extends "core/base.html" %}
+{% load static %}
 {% block title %}{% if is_new %}Yeni {{ singular|lower }}{% else %}{{ singular }} düzenle{% endif %}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -13,18 +14,7 @@
 <form method="post" class="form-card" novalidate>
   {% csrf_token %}
   {% if kind == 'planting' %}
-  <div class="relation-info">
-    <div class="relation-item">
-      <span class="relation-label">Yıl</span>
-      <span class="relation-value" id="auto-year">{% if form.instance.pk %}{{ form.instance.year }}{% else %}{% now "Y" %}{% endif %}</span>
-      <span class="relation-note">otomatik</span>
-    </div>
-    <div class="relation-item">
-      <span class="relation-label">Dönüm</span>
-      <span class="relation-value" id="auto-decare">{% if form.instance.parcel_id %}{{ form.instance.parcel.decare|floatformat:"-2" }}{% else %}—{% endif %}</span>
-      <span class="relation-note">parselden</span>
-    </div>
-  </div>
+  <div id="planting-relations"></div>
   {% endif %}
   {% include "core/_form_fields.html" %}
   <div class="form-actions">
@@ -125,36 +115,8 @@
 
 {% block extra_js %}
 {% if kind == 'planting' %}
-<script>
-(function () {
-  var parcel = document.getElementById("id_parcel");
-  var decare = document.getElementById("auto-decare");
-  var date = document.getElementById("id_planted_on");
-  var year = document.getElementById("auto-year");
-  var isNew = {{ is_new|yesno:"true,false" }};
-
-  function updateParcel() {
-    if (!parcel || !decare) return;
-    var option = parcel.options[parcel.selectedIndex];
-    var value = option ? option.getAttribute("data-decare") : "";
-    decare.textContent = value ? value : "—";
-  }
-
-  function updateYear() {
-    if (!isNew || !date || !year) return;
-    year.textContent = date.value ? date.value.slice(0, 4) : "{% now 'Y' %}";
-  }
-
-  if (parcel) {
-    parcel.addEventListener("change", updateParcel);
-    updateParcel();
-  }
-  if (date) {
-    date.addEventListener("change", updateYear);
-    date.addEventListener("input", updateYear);
-    updateYear();
-  }
-})();
-</script>
+{{ planting_relations|json_script:"planting-relations-props" }}
+<script src="{% static 'core/vendor/owl.js' %}"></script>
+<script src="{% static 'core/js/agrotrace.js' %}"></script>
 {% endif %}
 {% endblock %}

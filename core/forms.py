@@ -87,18 +87,6 @@ class BlockForm(forms.ModelForm):
         return name
 
 
-class ParcelSelect(forms.Select):
-    """Select widget that carries the parcel decare for the live readout."""
-
-    def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
-        option = super().create_option(name, value, label, selected, index, subindex=subindex, attrs=attrs)
-        instance = getattr(value, "instance", None)
-        if instance is not None:
-            decare = instance.decare
-            option["attrs"]["data-decare"] = "" if decare is None else f"{decare:.2f}".rstrip("0").rstrip(".")
-        return option
-
-
 class ParcelForm(forms.ModelForm):
     class Meta:
         model = Parcel
@@ -168,7 +156,6 @@ class PlantingForm(CropChoiceMixin, forms.ModelForm):
             "note": "Not",
         }
         widgets = {
-            "parcel": ParcelSelect(),
             "planted_on": forms.DateInput(attrs={"type": "date"}),
             "harvested_on": forms.DateInput(attrs={"type": "date"}),
             "note": forms.Textarea(attrs={"rows": 2, "placeholder": "İsteğe bağlı not"}),

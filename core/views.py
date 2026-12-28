@@ -9,6 +9,7 @@ from django.db import transaction
 from django.db.models import Count, Max, Min, Sum
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
@@ -411,6 +412,30 @@ def record_list(request, kind):
     })
 
 
+def _decare_text(value):
+    if value is None:
+        return ""
+    return f"{value:.2f}".rstrip("0").rstrip(".")
+
+
+def _planting_relation_props(form, is_new):
+    parcel_decares = {
+        str(parcel.pk): _decare_text(parcel.decare)
+        for parcel in form.fields["parcel"].queryset
+    }
+    instance = form.instance
+    initial_decare = ""
+    if getattr(instance, "parcel_id", None):
+        initial_decare = _decare_text(instance.parcel.decare)
+    return {
+        "parcelDecares": parcel_decares,
+        "isNew": is_new,
+        "currentYear": timezone.localdate().year,
+        "initialYear": None if is_new else instance.year,
+        "initialDecare": initial_decare,
+    }
+
+
 def _record_form_context(request, kind, config, form, is_new, related=None):
     return {
         "form": form,
@@ -420,6 +445,7 @@ def _record_form_context(request, kind, config, form, is_new, related=None):
         "is_new": is_new,
         "crop_missing": "crop" in form.fields and not Crop.objects.filter(user=request.user).exists(),
         "related": related,
+        "planting_relations": _planting_relation_props(form, is_new) if kind == "planting" else None,
     }
 
 

@@ -321,6 +321,18 @@ class PlantingFormUXTests(TestCase):
         self.assertNotContains(response, "Çeşit")
         self.assertNotContains(response, "eski çeşit")
 
+    def test_planting_form_uses_owl_relation_widget(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("record_new", args=["planting"]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id="planting-relations"')
+        self.assertContains(response, 'id="planting-relations-props"')
+        self.assertContains(response, "core/vendor/owl.js")
+        self.assertContains(response, "core/js/agrotrace.js")
+        props = response.context["planting_relations"]
+        self.assertEqual(props["parcelDecares"][str(self.parcel.pk)], "10.5")
+        self.assertTrue(props["isNew"])
+
     def test_record_form_points_to_crop_catalogue_when_no_crops(self):
         new_user = User.objects.create_user("5550000016", "secret", name="OnAltıncı")
         self.client.force_login(new_user)
