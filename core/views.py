@@ -11,7 +11,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from .forms import LoginForm, ParcelForm, clean_phone
-from .models import DailyClimate, HourlySoilClimate, Membership, Norm, Parcel, Planting, Season
+from .models import DailyClimate, HourlySoilClimate, Norm, Parcel, Planting, Season
 
 logger = logging.getLogger(__name__)
 
@@ -54,15 +54,6 @@ def csrf_failure(request, reason=""):
     return render(request, "core/csrf.html", {"reason": reason}, status=403)
 
 
-@login_required
-@require_POST
-def select_farm(request):
-    farm_id = request.POST.get("farm")
-    if farm_id and str(farm_id).isdigit() and Membership.objects.filter(user=request.user, farm_id=int(farm_id)).exists():
-        request.session["farm_id"] = int(farm_id)
-    return redirect("dashboard")
-
-
 def _climate_window_summary(limit=8):
     """Last N harvest years from the v_climate_window view (merkez station, calibrated)."""
     try:
@@ -81,12 +72,9 @@ def _climate_window_summary(limit=8):
 
 @login_required
 def dashboard(request):
-    farm = request.farm
-    if farm is None:
-        return render(request, "core/empty.html")
-    parcels = Parcel.objects.filter(farm=farm)
+    parcels = Parcel.objects.filter(user=request.user)
     fields = parcels.filter(kind=Parcel.Kind.FIELD)
-    seasons = Season.objects.filter(farm=farm)
+    seasons = Season.objects.filter(user=request.user)
     stats = {
         "parcels": parcels.count(),
         "fields": fields.count(),
@@ -94,7 +82,7 @@ def dashboard(request):
         "meadow_decares": round(parcels.filter(kind=Parcel.Kind.MEADOW).aggregate(t=Sum("decare"))["t"] or 0, 2),
         "meadows": parcels.filter(kind=Parcel.Kind.MEADOW).count(),
         "seasons": seasons.count(),
-        "plantings": Planting.objects.filter(farm=farm).exclude(status=Planting.Status.CANCELLED).count(),
+        "plantings": Planting.objects.filter(user=request.user).exclude(status=Planting.Status.CANCELLED).count(),
         "climate_days": DailyClimate.objects.count(),
     }
     return render(request, "core/dashboard.html", {
@@ -106,10 +94,7 @@ def dashboard(request):
 
 @login_required
 def parcels(request):
-    farm = request.farm
-    if farm is None:
-        return redirect("dashboard")
-    qs = Parcel.objects.filter(farm=farm).select_related("block")
+    qs = Parcel.objects.filter(user=request.user).select_related("block")
     kind = request.GET.get("kind")
     if kind in dict(Parcel.Kind.choices):
         qs = qs.filter(kind=kind)
@@ -123,30 +108,24 @@ def parcels(request):
 
 @login_required
 def parcel_form(request, pk=None):
-    """Create a parcel or edit an existing one (only parcels of the active farm)."""
-    farm = request.farm
-    if farm is None:
-        return redirect("dashboard")
-    parcel = get_object_or_404(Parcel, pk=pk, farm=farm) if pk else None
+    """Create a parcel or edit one of the signed-in user's parcels."""
+    parcel = get_object_or_404(Parcel, pk=pk, user=request.user) if pk else None
     if request.method == "POST":
-        form = ParcelForm(request.POST, instance=parcel, farm=farm)
+        form = ParcelForm(request.POST, instance=parcel, user=request.user)
         if form.is_valid():
             saved = form.save(commit=False)
-            saved.farm = farm
+            saved.user = request.user
             saved.save()
             messages.success(request, f"Parsel kaydedildi: {saved.cadastral_no} · {saved.locality or '—'} ({saved.decare or 0} dönüm)")
             return redirect("parcels")
     else:
-        form = ParcelForm(instance=parcel, farm=farm)
+        form = ParcelForm(instance=parcel, user=request.user)
     return render(request, "core/parcel_form.html", {"form": form, "parcel": parcel})
 
 
 @login_required
 def order_list(request):
-    farm = request.farm
-    if farm is None:
-        return redirect("dashboard")
-    seasons = list(Season.objects.filter(farm=farm))
+    seasons = list(Season.objects.filter(user=request.user))
     selected = None
     season_id = request.GET.get("season")
     if season_id and str(season_id).isdigit():
@@ -157,13 +136,13 @@ def order_list(request):
     rows = []
     if selected is not None:
         norms = (
-            Norm.objects.filter(farm=farm, season=selected)
+            Norm.objects.filter(user=request.user, season=selected)
             .select_related("season")
             .order_by("crop", "kind", "item")
         )
         for norm in norms:
             plantings = list(
-                Planting.objects.filter(farm=farm, season=selected, crop=norm.crop)
+                Planting.objects.filter(user=request.user, season=selected, crop=norm.crop)
                 .exclude(status=Planting.Status.CANCELLED)
                 .select_related("parcel")
             )
@@ -193,9 +172,6 @@ def order_list(request):
 
 @login_required
 def climate(request):
-    farm = request.farm
-    if farm is None:
-        return redirect("dashboard")
     stations = list(
         DailyClimate.objects.values("station")
         .annotate(records=Count("id"), first=Min("date"), last=Max("date"))

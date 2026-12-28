@@ -52,21 +52,21 @@ class ParcelForm(forms.ModelForm):
             "notes": forms.Textarea(attrs={"rows": 2}),
         }
 
-    def __init__(self, *args, farm=None, **kwargs):
+    def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.farm = farm
+        self.user = user
         self.fields["block"].required = False
-        if farm is not None:
-            self.fields["block"].queryset = Block.objects.filter(farm=farm)
+        if user is not None:
+            self.fields["block"].queryset = Block.objects.filter(user=user)
 
     def clean_cadastral_no(self):
         cadastral_no = (self.cleaned_data.get("cadastral_no") or "").strip()
-        if self.farm is not None:
-            qs = Parcel.objects.filter(farm=self.farm, cadastral_no=cadastral_no)
+        if self.user is not None:
+            qs = Parcel.objects.filter(user=self.user, cadastral_no=cadastral_no)
             if self.instance and self.instance.pk:
                 qs = qs.exclude(pk=self.instance.pk)
             if qs.exists():
-                raise forms.ValidationError("Bu ada/parsel bu çiftlikte zaten kayıtlı.")
+                raise forms.ValidationError("Bu ada/parsel zaten kayıtlı.")
         return cadastral_no
 
 
@@ -85,11 +85,11 @@ class PlantingForm(forms.ModelForm):
             "harvested_on": forms.DateInput(attrs={"type": "date"}),
         }
 
-    def __init__(self, *args, farm=None, **kwargs):
+    def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
-        if farm is not None:
-            self.fields["season"].queryset = Season.objects.filter(farm=farm)
-            self.fields["parcel"].queryset = Parcel.objects.filter(farm=farm)
+        if user is not None:
+            self.fields["season"].queryset = Season.objects.filter(user=user)
+            self.fields["parcel"].queryset = Parcel.objects.filter(user=user)
 
 
 class NormForm(forms.ModelForm):
@@ -97,7 +97,7 @@ class NormForm(forms.ModelForm):
         model = Norm
         fields = ["season", "crop", "item", "kind", "rate_kg_da", "unit_price", "note"]
 
-    def __init__(self, *args, farm=None, **kwargs):
+    def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
-        if farm is not None:
-            self.fields["season"].queryset = Season.objects.filter(farm=farm)
+        if user is not None:
+            self.fields["season"].queryset = Season.objects.filter(user=user)

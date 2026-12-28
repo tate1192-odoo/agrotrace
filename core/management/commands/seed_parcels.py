@@ -4,7 +4,7 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand
 
-from core.models import Block, Farm, Parcel
+from core.models import Block, Parcel, User
 
 DATA_DIR = Path(settings.BASE_DIR) / "veri"
 
@@ -31,18 +31,21 @@ def to_float(value):
 
 
 class Command(BaseCommand):
-    help = "Load farm parcels from CSV files (default: veri/, farm Örenşehir)."
+    help = "Load parcels from CSV files for the given user (default: veri/, phone 5550000000)."
 
     def add_arguments(self, parser):
         parser.add_argument("--data-dir", default=str(DATA_DIR), help="CSV klasörü (varsayılan: veri/)")
-        parser.add_argument("--farm", default="Örenşehir", help="Parsellerin yazılacağı çiftlik adı")
+        parser.add_argument("--phone", default="5550000000", help="Parsellerin yazılacağı kullanıcının telefonu")
 
     def handle(self, *args, **options):
         data_dir = Path(options["data_dir"])
-        farm, _ = Farm.objects.get_or_create(
-            name=options["farm"],
-            defaults={"city": "Kayseri", "district": "Pınarbaşı", "neighborhood": "Örenşehir"},
+        user, created = User.objects.get_or_create(
+            phone=options["phone"],
+            defaults={"name": "Örnek Kullanıcı", "is_staff": True, "is_superuser": True},
         )
+        if created:
+            user.set_password("argo")
+            user.save()
 
         def read(name):
             with open(data_dir / name, encoding="utf-8-sig", newline="") as fh:
@@ -56,12 +59,12 @@ class Command(BaseCommand):
         for row in slopes:
             cadastral_no = row["ada_parsel"].strip()
             locality = row["mevki"].strip()
-            block, _ = Block.objects.get_or_create(farm=farm, name=BLOCK_MAP.get(locality, locality))
+            block, _ = Block.objects.get_or_create(user=user, name=BLOCK_MAP.get(locality, locality))
             w = water.get(cadastral_no, {})
             k = calibrated.get(cadastral_no, {})
             kind = Parcel.Kind.MEADOW if "çayır" in locality.lower() else Parcel.Kind.FIELD
             Parcel.objects.update_or_create(
-                farm=farm,
+                user=user,
                 cadastral_no=cadastral_no,
                 defaults={
                     "locality": locality,
@@ -80,4 +83,4 @@ class Command(BaseCommand):
                 },
             )
             count += 1
-        self.stdout.write(self.style.SUCCESS(f"{count} parsels written ({farm.name})."))
+        self.stdout.write(self.style.SUCCESS(f"{count} parsels written ({user})."))

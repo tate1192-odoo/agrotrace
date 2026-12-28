@@ -3,7 +3,7 @@
 {% block content %}
 <section class="login-card">
   <h1>AgroTrace</h1>
-  <p class="subtitle">Çiftlik planı · sipariş listesi · iklim penceresi</p>
+  <p class="subtitle">Tarla defteri · sipariş listesi · iklim penceresi</p>
   {% if error %}<div class="error-box">{{ error }}</div>{% endif %}
   <form method="post" action="{% url 'login' %}" novalidate>
     {% csrf_token %}

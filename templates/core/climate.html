@@ -1,7 +1,7 @@
 {% extends "core/base.html" %}
 {% block title %}İklim{% endblock %}
 {% block content %}
-<h1>İklim verisi <span class="subtitle-small">ortak referans — bütün çiftlikler aynı veriyi okur</span></h1>
+<h1>İklim verisi <span class="subtitle-small">ortak referans — bütün kullanıcılar aynı veriyi okur</span></h1>
 
 <div class="card-grid">
   <div class="card"><span class="card-label">Günlük kayıt</span><span class="card-value">{{ stations.0.records|default:"0" }}</span><span class="card-note">istasyon başına (1991-2026)</span></div>

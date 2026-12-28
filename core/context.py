@@ -9,8 +9,6 @@ def nav(request):
     if theme not in ("dark", "light"):
         theme = DEFAULT_THEME
     return {
-        "memberships": getattr(request, "memberships", []),
-        "active_farm": getattr(request, "farm", None),
         "today": timezone.localdate(),
         "theme": theme,
     }

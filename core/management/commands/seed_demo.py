@@ -1,13 +1,13 @@
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from core.models import Block, Farm, Membership, Norm, Parcel, Planting, Season, User
+from core.models import Block, Norm, Parcel, Planting, Season, User
 
 PASSWORD = "argo"
 
 
 class Command(BaseCommand):
-    help = "Create the prototype user, two farms and (demo) sample data."
+    help = "Create the prototype user and demo season/norm data."
 
     @transaction.atomic
     def handle(self, *args, **options):
@@ -20,32 +20,21 @@ class Command(BaseCommand):
         user.set_password(PASSWORD)
         user.save()
 
-        orensehir, _ = Farm.objects.get_or_create(
-            name="Örenşehir",
-            defaults={"city": "Kayseri", "district": "Pınarbaşı", "neighborhood": "Örenşehir"},
-        )
-        Membership.objects.get_or_create(farm=orensehir, user=user, defaults={"role": Membership.Role.OWNER})
-
-        demo, _ = Farm.objects.get_or_create(
-            name="Demo – Örnek İşletme",
-            defaults={"city": "Kayseri", "district": "Pınarbaşı", "neighborhood": "Demo"},
-        )
-        Membership.objects.get_or_create(farm=demo, user=user, defaults={"role": Membership.Role.ADVISOR})
-        block, _ = Block.objects.get_or_create(farm=demo, name="Pazarsu")
+        block, _ = Block.objects.get_or_create(user=user, name="Pazarsu")
         p1, _ = Parcel.objects.get_or_create(
-            farm=demo, cadastral_no="900/1",
+            user=user, cadastral_no="900/1",
             defaults={"locality": "Pazarsu", "block": block, "kind": Parcel.Kind.FIELD, "decare": 30.0, "elevation_m": 1680, "slope_pct": 1.2, "aspect": "KD"},
         )
         p2, _ = Parcel.objects.get_or_create(
-            farm=demo, cadastral_no="900/2",
+            user=user, cadastral_no="900/2",
             defaults={"locality": "Pazarsu", "block": block, "kind": Parcel.Kind.FIELD, "decare": 20.0, "elevation_m": 1682, "slope_pct": 1.5, "aspect": "KD"},
         )
         season, _ = Season.objects.get_or_create(
-            farm=demo, year=2027, name="ÖRNEK – nohut", defaults={"status": Season.Status.PLAN},
+            user=user, year=2027, name="ÖRNEK – nohut", defaults={"status": Season.Status.PLAN},
         )
         for parcel in (p1, p2):
             Planting.objects.get_or_create(
-                farm=demo, season=season, parcel=parcel, crop="nohut",
+                user=user, season=season, parcel=parcel, crop="nohut",
                 defaults={"status": Planting.Status.PLAN, "note": "Sadece demo"},
             )
         norms = [
@@ -55,7 +44,7 @@ class Command(BaseCommand):
         ]
         for crop, item, kind, rate, price in norms:
             Norm.objects.get_or_create(
-                farm=demo, season=season, crop=crop, item=item,
+                user=user, season=season, crop=crop, item=item,
                 defaults={"kind": kind, "rate_kg_da": rate, "unit_price": price, "note": "Demo değeri"},
             )
         self.stdout.write(self.style.SUCCESS(

@@ -12,21 +12,11 @@
 <header class="topbar">
   <div class="topbar-inner">
     <a class="brand" href="{% url 'dashboard' %}">AgroTrace</a>
-    {% if memberships %}
-    <form method="post" action="{% url 'select_farm' %}" class="farm-select">{% csrf_token %}
-      <select name="farm" onchange="this.form.submit()" aria-label="Çiftlik seç">
-        {% for m in memberships %}
-        <option value="{{ m.farm_id }}" {% if active_farm and m.farm_id == active_farm.pk %}selected{% endif %}>{{ m.farm.name }} · {{ m.get_role_display }}</option>
-        {% endfor %}
-      </select>
-    </form>
-    {% endif %}
     <div class="top-right">
       <span class="username">{{ user.name }}</span>
       <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="ghost" type="submit">Çıkış</button></form>
     </div>
   </div>
-  {% if active_farm %}
   <nav class="menu" aria-label="Ana menü">
     <a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}selected{% endif %}">Panel</a>
     <a href="{% url 'parcels' %}" class="{% if request.resolver_match.url_name == 'parcels' %}selected{% endif %}">Parseller</a>
@@ -34,7 +24,6 @@
     <a href="{% url 'climate' %}" class="{% if request.resolver_match.url_name == 'climate' %}selected{% endif %}">İklim</a>
     {% if user.is_staff %}<a href="/admin/">Yönetim</a>{% endif %}
   </nav>
-  {% endif %}
 </header>
 {% endif %}
 <main class="container">

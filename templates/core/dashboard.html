@@ -3,8 +3,8 @@
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>{{ active_farm.name }}</h1>
-    <p class="subtitle">{{ active_farm.district }}{% if active_farm.district and active_farm.neighborhood %} · {% endif %}{{ active_farm.neighborhood }} · {{ today|date:"j F Y" }}</p>
+    <h1>{{ user.name }}</h1>
+    <p class="subtitle">{{ today|date:"j F Y" }}</p>
   </div>
 </div>
 
@@ -30,7 +30,7 @@
     </table>
   </div>
   {% else %}
-  <p class="empty">Bu çiftlikte henüz sezon yok. Yönetim panelinden ekleyebilirsin.</p>
+  <p class="empty">Henüz sezon yok. Yönetim panelinden ekleyebilirsin.</p>
   {% endif %}
 </section>
 

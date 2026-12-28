@@ -1,4 +1,4 @@
-"""AgroTrace — core data model (multi-farm: every operational table carries farm_id)."""
+"""AgroTrace — core data model (parcel-based: every operational table carries user_id)."""
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.db import models
 from django.utils import timezone
@@ -43,59 +43,21 @@ class User(AbstractBaseUser, PermissionsMixin):
         return f"{self.name} ({self.phone})"
 
 
-class Farm(models.Model):
-    name = models.CharField("ad", max_length=160, unique=True)
-    city = models.CharField("il", max_length=60, blank=True)
-    district = models.CharField("ilçe", max_length=60, blank=True)
-    neighborhood = models.CharField("mahalle", max_length=80, blank=True)
-    founded_on = models.DateField("kuruluş", null=True, blank=True)
-    notes = models.TextField("notlar", blank=True)
-
-    class Meta:
-        verbose_name = "çiftlik"
-        verbose_name_plural = "çiftlikler"
-
-    def __str__(self):
-        return self.name
-
-
-class Membership(models.Model):
-    class Role(models.TextChoices):
-        OWNER = "owner", "Sahip"
-        WORKER = "worker", "Çalışan"
-        ADVISOR = "advisor", "Danışman"
-        ADMIN = "admin", "Admin"
-
-    farm = models.ForeignKey(Farm, on_delete=models.CASCADE, related_name="members")
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="memberships")
-    role = models.CharField("rol", max_length=12, choices=Role.choices, default=Role.OWNER)
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(fields=["farm", "user"], name="membership_unique"),
-        ]
-        verbose_name = "üyelik"
-        verbose_name_plural = "üyelikler"
-
-    def __str__(self):
-        return f"{self.user} → {self.farm} ({self.role})"
-
-
-class FarmScopedModel(models.Model):
-    """Base for every farm-owned operational record: farm_id is required."""
-    farm = models.ForeignKey(Farm, on_delete=models.CASCADE)
+class UserScopedModel(models.Model):
+    """Base for every user-owned record: user_id is required."""
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
 
     class Meta:
         abstract = True
 
 
-class Block(FarmScopedModel):
+class Block(UserScopedModel):
     name = models.CharField("ad", max_length=80)
     direction = models.CharField("yön", max_length=120, blank=True)
     note = models.TextField("not", blank=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["farm", "name"], name="block_unique")]
+        constraints = [models.UniqueConstraint(fields=["user", "name"], name="block_unique")]
         ordering = ["name"]
         verbose_name = "blok"
         verbose_name_plural = "bloklar"
@@ -104,7 +66,7 @@ class Block(FarmScopedModel):
         return self.name
 
 
-class Parcel(FarmScopedModel):
+class Parcel(UserScopedModel):
     class Kind(models.TextChoices):
         FIELD = "field", "Tarla"
         MEADOW = "meadow", "Çayır"
@@ -127,7 +89,7 @@ class Parcel(FarmScopedModel):
     notes = models.TextField("notlar", blank=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["farm", "cadastral_no"], name="parcel_unique")]
+        constraints = [models.UniqueConstraint(fields=["user", "cadastral_no"], name="parcel_unique")]
         ordering = ["locality", "cadastral_no"]
         verbose_name = "parsel"
         verbose_name_plural = "parseller"
@@ -136,7 +98,7 @@ class Parcel(FarmScopedModel):
         return f"{self.cadastral_no} · {self.locality}"
 
 
-class Season(FarmScopedModel):
+class Season(UserScopedModel):
     class Status(models.TextChoices):
         PLAN = "plan", "Plan"
         PLANTED = "planted", "Ekildi"
@@ -148,7 +110,7 @@ class Season(FarmScopedModel):
     status = models.CharField("durum", max_length=10, choices=Status.choices, default=Status.PLAN)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["farm", "year", "name"], name="season_unique")]
+        constraints = [models.UniqueConstraint(fields=["user", "year", "name"], name="season_unique")]
         ordering = ["-year", "name"]
         verbose_name = "sezon"
         verbose_name_plural = "sezonlar"
@@ -157,7 +119,7 @@ class Season(FarmScopedModel):
         return f"{self.year} · {self.name}"
 
 
-class Planting(FarmScopedModel):
+class Planting(UserScopedModel):
     class Status(models.TextChoices):
         PLAN = "plan", "Plan"
         PLANTED = "planted", "Ekildi"
@@ -174,7 +136,7 @@ class Planting(FarmScopedModel):
     note = models.TextField("not", blank=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["farm", "season", "parcel", "crop"], name="planting_unique")]
+        constraints = [models.UniqueConstraint(fields=["user", "season", "parcel", "crop"], name="planting_unique")]
         verbose_name = "ekim"
         verbose_name_plural = "ekimler"
 
@@ -182,7 +144,7 @@ class Planting(FarmScopedModel):
         return f"{self.season} · {self.crop} · {self.parcel.cadastral_no}"
 
 
-class Norm(FarmScopedModel):
+class Norm(UserScopedModel):
     """Norm per season × crop (seed, DAP, AS, Zn...). The order list is built from these."""
     class Kind(models.TextChoices):
         SEED = "seed", "Tohum"
@@ -200,7 +162,7 @@ class Norm(FarmScopedModel):
     note = models.TextField("not", blank=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["farm", "season", "crop", "item"], name="norm_unique")]
+        constraints = [models.UniqueConstraint(fields=["user", "season", "crop", "item"], name="norm_unique")]
         ordering = ["season", "crop", "kind", "item"]
         verbose_name = "norm"
         verbose_name_plural = "normlar"
@@ -209,7 +171,7 @@ class Norm(FarmScopedModel):
         return f"{self.season.year} · {self.crop} · {self.item}"
 
 
-class Application(FarmScopedModel):
+class Application(UserScopedModel):
     class Kind(models.TextChoices):
         FERTILIZER = "fertilizer", "Gübre"
         PESTICIDE = "pesticide", "İlaç"
@@ -229,7 +191,7 @@ class Application(FarmScopedModel):
         verbose_name_plural = "uygulamalar"
 
 
-class Harvest(FarmScopedModel):
+class Harvest(UserScopedModel):
     planting = models.ForeignKey(Planting, verbose_name="ekim", null=True, blank=True, on_delete=models.SET_NULL, related_name="harvests")
     date = models.DateField("tarih", null=True, blank=True)
     kg_per_da = models.FloatField("kg/da", null=True, blank=True)
@@ -244,7 +206,7 @@ class Harvest(FarmScopedModel):
         verbose_name_plural = "hasatlar"
 
 
-class Cost(FarmScopedModel):
+class Cost(UserScopedModel):
     season = models.ForeignKey(Season, verbose_name="sezon", null=True, blank=True, on_delete=models.CASCADE, related_name="costs")
     item = models.CharField("kalem", max_length=100)
     unit = models.CharField("birim", max_length=20, blank=True)
@@ -258,7 +220,7 @@ class Cost(FarmScopedModel):
         verbose_name_plural = "maliyetler"
 
 
-class Measurement(FarmScopedModel):
+class Measurement(UserScopedModel):
     """Field measurement log (own thermometer / rain gauge)."""
     date = models.DateField("tarih")
     parcel = models.ForeignKey(Parcel, verbose_name="parsel", null=True, blank=True, on_delete=models.SET_NULL, related_name="measurements")
@@ -311,7 +273,7 @@ class HourlySoilClimate(models.Model):
         verbose_name_plural = "saatlik toprak"
 
 
-class Document(FarmScopedModel):
+class Document(UserScopedModel):
     parcel = models.ForeignKey(Parcel, verbose_name="parsel", null=True, blank=True, on_delete=models.SET_NULL, related_name="documents")
     name = models.CharField("ad", max_length=160)
     kind = models.CharField("tür", max_length=40, blank=True)
