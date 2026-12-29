@@ -2,6 +2,7 @@ from django import forms
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 from django.contrib.auth.forms import ReadOnlyPasswordHashField
+from unfold.admin import ModelAdmin as UnfoldModelAdmin
 from django.core.exceptions import ValidationError
 from django.contrib.auth.password_validation import validate_password
 
@@ -66,7 +67,7 @@ class AgroUserChangeForm(forms.ModelForm):
 
 
 @admin.register(User)
-class UserAdmin(DjangoUserAdmin):
+class UserAdmin(DjangoUserAdmin, UnfoldModelAdmin):
     add_form = AgroUserCreationForm
     form = AgroUserChangeForm
     ordering = ("phone",)
@@ -88,52 +89,52 @@ class UserAdmin(DjangoUserAdmin):
 
 
 @admin.register(Crop)
-class CropAdmin(admin.ModelAdmin):
+class CropAdmin(UnfoldModelAdmin):
     list_display = ("name",)
     search_fields = ("name",)
 
 
 @admin.register(Aspect)
-class AspectAdmin(admin.ModelAdmin):
+class AspectAdmin(UnfoldModelAdmin):
     list_display = ("name",)
     search_fields = ("name",)
 
 
 @admin.register(Fertilizer)
-class FertilizerAdmin(admin.ModelAdmin):
+class FertilizerAdmin(UnfoldModelAdmin):
     list_display = ("name",)
     search_fields = ("name",)
 
 
 @admin.register(Locality)
-class LocalityAdmin(admin.ModelAdmin):
+class LocalityAdmin(UnfoldModelAdmin):
     list_display = ("name", "user")
     list_filter = ("user",)
     search_fields = ("name",)
 
 
 @admin.register(WaterSource)
-class WaterSourceAdmin(admin.ModelAdmin):
+class WaterSourceAdmin(UnfoldModelAdmin):
     list_display = ("name", "user")
     list_filter = ("user",)
     search_fields = ("name",)
 
 
 @admin.register(Block)
-class BlockAdmin(admin.ModelAdmin):
+class BlockAdmin(UnfoldModelAdmin):
     list_display = ("name", "user", "direction")
     list_filter = ("user",)
 
 
 @admin.register(Parcel)
-class ParcelAdmin(admin.ModelAdmin):
+class ParcelAdmin(UnfoldModelAdmin):
     list_display = ("cadastral_no", "locality", "block", "kind", "decare", "climate_cell", "user")
     list_filter = ("user", "kind", "climate_cell", "block")
     search_fields = ("cadastral_no", "locality__name")
 
 
 @admin.register(Planting)
-class PlantingAdmin(admin.ModelAdmin):
+class PlantingAdmin(UnfoldModelAdmin):
     list_display = ("year", "parcel", "crop", "variety", "decare", "planted_on", "harvested_on", "status")
     list_filter = ("year", "status", "parcel__user")
     search_fields = ("crop__name", "parcel__cadastral_no")
@@ -141,14 +142,14 @@ class PlantingAdmin(admin.ModelAdmin):
 
 
 @admin.register(Norm)
-class NormAdmin(admin.ModelAdmin):
+class NormAdmin(UnfoldModelAdmin):
     list_display = ("year", "crop", "item", "kind", "rate_kg_da", "unit_price")
     list_filter = ("user", "year", "kind", "crop")
     list_editable = ("rate_kg_da", "unit_price")
 
 
 @admin.register(DailyClimate)
-class DailyClimateAdmin(admin.ModelAdmin):
+class DailyClimateAdmin(UnfoldModelAdmin):
     list_display = ("station", "date", "tmax", "tmin", "tmean", "rain_mm", "snow_cm", "radiation_mj", "et0_mm")
     list_filter = ("station",)
     search_fields = ("station",)
@@ -157,29 +158,35 @@ class DailyClimateAdmin(admin.ModelAdmin):
 
 
 @admin.register(HourlySoilClimate)
-class HourlySoilClimateAdmin(admin.ModelAdmin):
+class HourlySoilClimateAdmin(UnfoldModelAdmin):
     list_display = ("station", "time", "temp_0_7", "temp_7_28", "moisture_0_7")
     list_filter = ("station",)
     list_per_page = 60
 
 
 @admin.register(Application)
-class ApplicationAdmin(admin.ModelAdmin):
+class ApplicationAdmin(UnfoldModelAdmin):
     list_display = ("planting", "date", "kind", "item", "rate_kg_da", "quantity_kg", "amount_try")
     list_filter = ("kind", "planting__parcel__user")
 
 
 @admin.register(Harvest)
-class HarvestAdmin(admin.ModelAdmin):
+class HarvestAdmin(UnfoldModelAdmin):
     list_display = ("planting", "date", "kg_per_da", "total_kg", "moisture_pct", "price_per_kg", "revenue_try")
     list_filter = ("planting__parcel__user",)
 
 
 @admin.register(Cost)
-class CostAdmin(admin.ModelAdmin):
+class CostAdmin(UnfoldModelAdmin):
     list_display = ("planting", "date", "item", "unit", "quantity", "unit_price", "amount_try")
     list_filter = ("planting__parcel__user",)
 
 
-for _model in (Measurement, Document):
-    admin.site.register(_model)
+@admin.register(Measurement)
+class MeasurementAdmin(UnfoldModelAdmin):
+    pass
+
+
+@admin.register(Document)
+class DocumentAdmin(UnfoldModelAdmin):
+    pass

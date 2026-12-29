@@ -44,6 +44,7 @@ Giriş: `seed_demo` yeni demo kullanıcısı oluşturduğunda rastgele bir parol
 - `core/tests.py` — form scope, ürün/tanım katalogları, kullanıcı sınırı, silme koruması, sipariş listesi hesabı, tarih doğrulaması, gübre M2M ve iklim penceresi testleri
 - `core/management/commands/` — `seed_demo, seed_parcels, seed_climate`
 - `templates/core/`, `static/core/agrotrace.css` — `theme` çerezi ile dark/light
+- `config/settings.py` — `UNFOLD` ayarı: admin markası ve sol menü grupları (Kayıtlar / Tanımlar); admin sınıfları `unfold.admin.ModelAdmin`'den türer (`AgroUserAdmin` = `DjangoUserAdmin` + `UnfoldModelAdmin`). `django-unfold` Python >=3.13 ister (CI 3.13)
 - `static/core/vendor/owl.js`, `static/core/js/agrotrace.js` — Odoo v20 OWL (3.0.0-beta.2) ile ekim formundaki reaktif yıl/parsel dönümü ilişki widget'ı (`PlantingRelations`, `useProps` + `proxy`); OWL yalnızca ihtiyaç duyan sayfada yüklenir
 - `core/migrations/0004_crop_catalogue.py` — metin `crop` alanlarını `Crop` FK'sine taşıyan veri migration'ı (varyantları birleştirir); `0006` eski `v_climate_window` görünümünü kaldırır (hesap artık `core/climate.py`'de); `0007_definition_catalogues` parsel mevki/bakı/su metinlerini katalog tablolarına taşır, `Crop`'u ortak listeye çevirir (aynı adlı satırları birleştirir), gübre M2M'ini ve varsayılan katalogları ekler
 - `sample/` — jenerik örnek CSV'ler
@@ -57,8 +58,11 @@ URL'ler: `/`, `/login/`, `/logout/`, `/parcels/`, `/parcels/new/`, `/parcels/<id
 
 ## Tanımlar (kataloglar)
 
-Ortak (admin → Tanımlar): Ürünler (`Crop`), Bakı yönleri (`Aspect`), Gübreler (`Fertilizer`).
-Kullanıcı bazlı: Mevkiler (`Locality`), Su kaynakları (`WaterSource`) — parsel formundan yeni ad yazarak da eklenir.
+Admin (`/admin/`, django-unfold teması) sol menüsünde **Tanımlar** grubu:
+- Ortak: Ürünler (`Crop`), Bakı yönleri (`Aspect`), Gübreler (`Fertilizer`)
+- Kullanıcı bazlı: Mevkiler (`Locality`), Su kaynakları (`WaterSource`) — parsel formundan yeni ad yazarak da eklenir
+
+Ekim formunda gübreler çoklu seçim (checkbox) listesidir (`Planting.fertilizers` M2M). Varsayılan kataloglar migration ile gelir: buğday, arpa, mercimek, nohut, kimyon / DAP, Üre, Azot / 8 bakı yönü. Yeni ortak kalemler admin'den eklenir.
 
 ## Eksikler
 

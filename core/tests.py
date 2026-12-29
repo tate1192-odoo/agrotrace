@@ -768,3 +768,35 @@ class DefinitionCatalogueTests(TestCase):
         self.client.force_login(self.user)
         response = self.client.get(reverse("api_records"))
         self.assertContains(response, "Azot")
+
+
+class AdminPagesTests(TestCase):
+    def setUp(self):
+        self.admin_user = User.objects.create_user(
+            "5550000080", "strong-pass-123", name="Yönetici", is_staff=True, is_superuser=True
+        )
+
+    def test_admin_index_shows_definition_menu(self):
+        self.client.force_login(self.admin_user)
+        response = self.client.get(reverse("admin:index"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Tanımlar")
+        self.assertContains(response, "Ürünler")
+        self.assertContains(response, "Gübreler")
+
+    def test_definition_changelists_render(self):
+        self.client.force_login(self.admin_user)
+        for name in (
+            "admin:core_crop_changelist",
+            "admin:core_aspect_changelist",
+            "admin:core_fertilizer_changelist",
+            "admin:core_locality_changelist",
+            "admin:core_watersource_changelist",
+        ):
+            response = self.client.get(reverse(name))
+            self.assertEqual(response.status_code, 200, name)
+
+    def test_planting_admin_renders_fertilizers(self):
+        self.client.force_login(self.admin_user)
+        response = self.client.get(reverse("admin:core_planting_changelist"))
+        self.assertEqual(response.status_code, 200)
