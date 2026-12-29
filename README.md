@@ -39,13 +39,13 @@ Giriş: `seed_demo` yeni demo kullanıcısı oluşturduğunda rastgele bir parol
 - Dönüm/doz/miktar/verim alanları `DecimalField`; para hesabı tek yerde (`order_list`) `Decimal` ile yapılır. `Planting.parcel` `PROTECT` (ekimi olan parsel silinemez), blok/parsel sahipliği model `clean()`'inde kontrol edilir
 - `Parcel` — dönüm, eğim, bakı, su + kalibre iklim alanları (`climate_cell`, `gdd5_calibrated`, `rain_calibrated_mm`, `last_frost/first_frost`, `season_start/season_end`); ekim dönümü ve sipariş listesi hesabı parselin dönümünü kullanır (eski `Planting.decare` kolonu geriye uyumluluk için durur)
 - `core/views.py` — `dashboard, parcels, parcel_form, crops, crop_form, crop_delete, blocks, block_form, block_delete, order_list, climate, login_view, logout_view`, `record_list/new/edit/delete`, `api_records`
-- `core/forms.py` — kullanıcı bazlı queryset'lerle formlar (`ParcelForm, BlockForm, CropForm, PlantingForm, NormForm, ApplicationForm, HarvestForm, CostForm`). Ürünler ortak `/crops/` kataloğundan yönetilir; ekim/norm formları yalnızca seçim yapar. Parsel formunda mevki/su kaynağı kullanıcının kataloğundan seçilir, listede yoksa `Yeni mevki` / `Yeni su kaynağı` alanıyla kayıtla birlikte eklenir; bakı yönü ortak listeden seçilir. Ekim formunda gübreler çoklu seçimdir (`fertilizers`); yıl ekim tarihinden (yoksa içinde bulunulan yıldan) otomatik gelir, dönüm parselden okunur; yıl/çeşit/dönüm elle girilmez.
+- `core/forms.py` — kullanıcı bazlı queryset'lerle formlar (`ParcelForm, BlockForm, CropForm, PlantingForm, NormForm, ApplicationForm, HarvestForm, CostForm`). Ürünler ortak `/crops/` kataloğundan yönetilir; yazma/silme yalnızca `is_staff` kullanıcılara açıktır, standart kullanıcı yalnızca okur ve sayaçlar kendi kayıtlarını gösterir. Ekim/norm formları yalnızca seçim yapar. Parsel formunda mevki/su kaynağı kullanıcının kataloğundan seçilir, listede yoksa `Yeni mevki` / `Yeni su kaynağı` alanıyla kayıtla birlikte eklenir; bakı yönü ortak listeden seçilir. Ekim formunda gübreler çoklu seçimdir (`fertilizers`); yıl ekim tarihinden (yoksa içinde bulunulan yıldan) otomatik gelir, dönüm parselden okunur; yıl/çeşit/dönüm elle girilmez.
 - `core/climate.py` — kalibre iklim penceresi (1 Eki – 20 Tem): pencere sınırları, ay setleri ve istasyon katsayıları adlandırılmış sabitler; sorgu parametreli SQL ile çalışır. Kalibrasyonu tanımlı istasyon: `merkez` (`CALIBRATIONS`); diğerleri için pencere boş döner
 - `core/tests.py` — form scope, ürün/tanım katalogları, kullanıcı sınırı, silme koruması, sipariş listesi hesabı, tarih doğrulaması, gübre M2M ve iklim penceresi testleri
 - `core/management/commands/` — `seed_demo, seed_parcels, seed_climate`
 - `templates/core/` — daisyUI 5 bileşenleriyle Tailwind utility sınıfları; `static/core/agrotrace.css` derlenmiş tek CSS (Tailwind v4 + daisyUI `light`/`dark` temaları, marka yeşili)
-- `assets/app.css` — Tailwind + daisyUI kaynağı (tema değişkenleri, OWL relation stil sınıfları); derleme: `npx @tailwindcss/cli -i assets/app.css -o static/core/agrotrace.css --minify` (node yalnız derleme zamanında gerekir, çıktı repoda). Tema `theme` çerezi + `data-theme="light|dark"` ile seçilir
-- `config/settings.py` — `UNFOLD` ayarı: admin markası ve sol menü grupları (Kayıtlar / Tanımlar); admin sınıfları `unfold.admin.ModelAdmin`'den türer (`AgroUserAdmin` = `DjangoUserAdmin` + `UnfoldModelAdmin`). `django-unfold` Python >=3.13 ister (CI 3.13)
+- `assets/app.css` — Tailwind v4 + daisyUI 5 kaynağı (tema değişkenleri, OWL relation stil sınıfları); `templates/`, `core/forms.py` (widget sınıfları) ve `static/core/js` taranır. Derleme: `npx @tailwindcss/cli -i assets/app.css -o static/core/agrotrace.css --minify` (node yalnız derleme zamanında gerekir, çıktı repoda). Tema `theme` çerezi + `data-theme="light|dark"` ile seçilir
+- `config/settings.py` — `UNFOLD` ayarı: admin markası ve sol menü grupları (Kayıtlar / Tanımlar), her menü öğesi `view_*` iznine bağlı; admin sınıfları `unfold.admin.ModelAdmin`'den türer (`AgroUserAdmin` = `DjangoUserAdmin` + `UnfoldModelAdmin`). `django-unfold` Python >=3.13 ister (CI 3.13). `SECRET_KEY` örnek/yer tutucu değerler reddedilir; `DEBUG=1` iken boşsa süreç başına rastgele anahtar üretilir
 - `static/core/vendor/owl.js`, `static/core/js/agrotrace.js` — Odoo v20 OWL (3.0.0-beta.2) ile ekim formundaki reaktif yıl/parsel dönümü ilişki widget'ı (`PlantingRelations`, `useProps` + `proxy`); OWL yalnızca ihtiyaç duyan sayfada yüklenir
 - `core/migrations/0004_crop_catalogue.py` — metin `crop` alanlarını `Crop` FK'sine taşıyan veri migration'ı (varyantları birleştirir); `0006` eski `v_climate_window` görünümünü kaldırır (hesap artık `core/climate.py`'de); `0007_definition_catalogues` parsel mevki/bakı/su metinlerini katalog tablolarına taşır, `Crop`'u ortak listeye çevirir (aynı adlı satırları birleştirir), gübre M2M'ini ve varsayılan katalogları ekler
 - `sample/` — jenerik örnek CSV'ler
@@ -68,7 +68,7 @@ Ekim formunda gübreler çoklu seçim (checkbox) listesidir (`Planting.fertilize
 ## Eksikler
 
 - `Measurement` CSV'si aktarılmadı; `Measurement, Document` için UI yok (admin var)
-- Login'de rate limit / throttling yok
+- Login'de IP + telefon başına 15 dakikada 5 başarısız deneme sınırı var (cache tabanlı); kalıcı kilit/dağıtık cache yok
 - Grafik yok
 
 ## Üretim
@@ -80,5 +80,5 @@ Ekim formunda gübreler çoklu seçim (checkbox) listesidir (`Planting.fertilize
 
 - Statik dosyaları whitenoise servis eder (`/static/`, `STORAGES["staticfiles"]`); `collectstatic` bir kez (deploy'da) çalıştırılır.
 - `.env`: `DEBUG=0`, güçlü `SECRET_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `BEHIND_PROXY=1`, `COOKIE_SECURE=1`.
-- CI: `.github/workflows/ci.yml` — push ve PR'da Postgres 16 servisiyle `manage.py check` + `manage.py test core`.
+- CI: `.github/workflows/ci.yml` — push ve PR'da Postgres 16 servisiyle `ruff check`, `makemigrations --check --dry-run`, `manage.py check` + `manage.py test core`.
 

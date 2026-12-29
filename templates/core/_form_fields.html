@@ -1,11 +1,11 @@
-{% if form.non_field_errors %}<div class="alert alert-error mb-3"><span>{{ form.non_field_errors|striptags }}</span></div>{% endif %}
+{% if form.non_field_errors %}<div class="alert alert-error mb-3" role="alert"><span>{{ form.non_field_errors|striptags }}</span></div>{% endif %}
 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
   {% for f in form %}
-  <div class="form-control w-full {% if f.name == 'note' or f.name == 'notes' or f.name == 'planting' or f.name == 'fertilizers' %}md:col-span-2{% endif %}">
-    <label class="label pb-1" for="{{ f.id_for_label }}"><span class="label-text font-medium">{{ f.label }}</span></label>
+  <fieldset class="fieldset w-full {% if f.name == 'note' or f.name == 'notes' or f.name == 'planting' or f.name == 'fertilizers' %}md:col-span-2{% endif %}">
+    <label class="label pb-1 font-medium" for="{{ f.id_for_label }}">{{ f.label }}{% if f.field.required %} <span class="text-error" aria-hidden="true">*</span>{% endif %}</label>
     {{ f }}
-    {% if f.help_text %}<div class="label pt-1"><span class="label-text-alt opacity-60">{{ f.help_text }}</span></div>{% endif %}
-    {% if f.errors %}<div class="label pt-1"><span class="label-text-alt text-error">{{ f.errors|striptags }}</span></div>{% endif %}
-  </div>
+    {% if f.help_text %}<p class="label pt-1 opacity-70">{{ f.help_text }}</p>{% endif %}
+    {% if f.errors %}<p class="label pt-1 text-error" role="alert">{{ f.errors|striptags }}</p>{% endif %}
+  </fieldset>
   {% endfor %}
 </div>

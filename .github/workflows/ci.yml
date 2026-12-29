@@ -24,7 +24,7 @@ jobs:
           --health-retries 5
     env:
       DEBUG: "1"
-      SECRET_KEY: ci-only-secret-key
+      SECRET_KEY: "ci-9c4f2a7e1b8d6f0a3c5e7b9d2f4a6c8e0b1d3f5a7c9e"
       DB_ADI: agrotrace
       DB_KULLANICI: postgres
       DB_SIFRE: postgres
@@ -37,7 +37,11 @@ jobs:
           python-version: "3.13"
           cache: pip
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: pip install -r requirements.txt ruff
+      - name: Lint
+        run: ruff check core config manage.py
+      - name: Migrations check
+        run: python manage.py makemigrations --check --dry-run
       - name: Django check
         run: python manage.py check
       - name: Tests

@@ -92,6 +92,7 @@ class UserAdmin(DjangoUserAdmin, UnfoldModelAdmin):
 class CropAdmin(UnfoldModelAdmin):
     list_display = ("name",)
     search_fields = ("name",)
+    ordering = ("name",)
 
 
 @admin.register(Aspect)
@@ -111,6 +112,7 @@ class LocalityAdmin(UnfoldModelAdmin):
     list_display = ("name", "user")
     list_filter = ("user",)
     search_fields = ("name",)
+    list_select_related = ("user",)
 
 
 @admin.register(WaterSource)
@@ -118,12 +120,14 @@ class WaterSourceAdmin(UnfoldModelAdmin):
     list_display = ("name", "user")
     list_filter = ("user",)
     search_fields = ("name",)
+    list_select_related = ("user",)
 
 
 @admin.register(Block)
 class BlockAdmin(UnfoldModelAdmin):
     list_display = ("name", "user", "direction")
     list_filter = ("user",)
+    list_select_related = ("user",)
 
 
 @admin.register(Parcel)
@@ -131,6 +135,7 @@ class ParcelAdmin(UnfoldModelAdmin):
     list_display = ("cadastral_no", "locality", "block", "kind", "decare", "climate_cell", "user")
     list_filter = ("user", "kind", "climate_cell", "block")
     search_fields = ("cadastral_no", "locality__name")
+    list_select_related = ("locality", "block", "user", "aspect", "water")
 
 
 @admin.register(Planting)
@@ -139,6 +144,7 @@ class PlantingAdmin(UnfoldModelAdmin):
     list_filter = ("year", "status", "parcel__user")
     search_fields = ("crop__name", "parcel__cadastral_no")
     filter_horizontal = ("fertilizers",)
+    list_select_related = ("parcel", "crop", "parcel__user")
 
 
 @admin.register(Norm)
@@ -146,6 +152,7 @@ class NormAdmin(UnfoldModelAdmin):
     list_display = ("year", "crop", "item", "kind", "rate_kg_da", "unit_price")
     list_filter = ("user", "year", "kind", "crop")
     list_editable = ("rate_kg_da", "unit_price")
+    list_select_related = ("user", "crop")
 
 
 @admin.register(DailyClimate)
@@ -168,18 +175,21 @@ class HourlySoilClimateAdmin(UnfoldModelAdmin):
 class ApplicationAdmin(UnfoldModelAdmin):
     list_display = ("planting", "date", "kind", "item", "rate_kg_da", "quantity_kg", "amount_try")
     list_filter = ("kind", "planting__parcel__user")
+    list_select_related = ("planting", "planting__parcel", "planting__crop")
 
 
 @admin.register(Harvest)
 class HarvestAdmin(UnfoldModelAdmin):
     list_display = ("planting", "date", "kg_per_da", "total_kg", "moisture_pct", "price_per_kg", "revenue_try")
     list_filter = ("planting__parcel__user",)
+    list_select_related = ("planting", "planting__parcel", "planting__crop")
 
 
 @admin.register(Cost)
 class CostAdmin(UnfoldModelAdmin):
     list_display = ("planting", "date", "item", "unit", "quantity", "unit_price", "amount_try")
     list_filter = ("planting__parcel__user",)
+    list_select_related = ("planting", "planting__parcel", "planting__crop")
 
 
 @admin.register(Measurement)

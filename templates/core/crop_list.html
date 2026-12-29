@@ -6,13 +6,17 @@
     <h1 class="text-2xl font-bold">Ürünler</h1>
     <p class="text-sm opacity-70">Ortak ürün kataloğu — ekim ve normlarda bu listeden seçilir.</p>
   </div>
-  <a class="btn btn-primary btn-sm" href="{% url 'crop_new' %}">＋ Yeni ürün</a>
+  {% if can_manage_crops %}<a class="btn btn-primary btn-sm" href="{% url 'crop_new' %}">＋ Yeni ürün</a>{% endif %}
 </div>
+
+{% if not can_manage_crops %}
+<div class="alert mb-4"><span>Ürün kataloğu yöneticiler tarafından yönetilir; siz bu listeyi yalnızca görüntüleyebilirsiniz.</span></div>
+{% endif %}
 
 <div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
   <table class="table table-zebra table-sm">
     <thead>
-      <tr><th>Ürün</th><th class="text-right">Ekim</th><th class="text-right">Norm</th><th></th></tr>
+      <tr><th>Ürün</th><th class="text-right">Sizin ekimleriniz</th><th class="text-right">Sizin normlarınız</th>{% if can_manage_crops %}<th></th>{% endif %}</tr>
     </thead>
     <tbody>
     {% for c in crops %}
@@ -20,6 +24,7 @@
         <td><b>{{ c.name }}</b></td>
         <td class="text-right">{{ c.planting_count }}</td>
         <td class="text-right">{{ c.norm_count }}</td>
+        {% if can_manage_crops %}
         <td class="text-right">
           <div class="flex gap-1 justify-end items-center">
             <a class="link link-hover" href="{% url 'crop_edit' c.pk %}">Düzenle</a>
@@ -32,9 +37,10 @@
             {% endif %}
           </div>
         </td>
+        {% endif %}
       </tr>
     {% empty %}
-      <tr><td colspan="4">Henüz ürün yok. Sağ üstteki “＋ Yeni ürün” ile ekle.</td></tr>
+      <tr><td colspan="{% if can_manage_crops %}4{% else %}3{% endif %}">Henüz ürün yok.</td></tr>
     {% endfor %}
     </tbody>
   </table>

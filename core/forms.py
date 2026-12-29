@@ -9,17 +9,26 @@ from .models import (
 )
 
 
+class CheckboxSelectMultiple(forms.CheckboxSelectMultiple):
+    """Checkbox group: put daisyUI classes on each input, not the wrapper div."""
+
+    def get_context(self, name, value, attrs):
+        context = super().get_context(name, value, attrs)
+        context["widget"]["attrs"].pop("class", None)
+        return context
+
+
 WIDGET_CLASSES = (
-    (forms.CheckboxSelectMultiple, "checkbox checkbox-primary"),
+    (CheckboxSelectMultiple, "checkbox checkbox-primary"),
     (forms.CheckboxInput, "checkbox checkbox-primary"),
-    (forms.SelectMultiple, "select select-bordered w-full"),
-    (forms.Select, "select select-bordered w-full"),
-    (forms.Textarea, "textarea textarea-bordered w-full"),
-    (forms.DateInput, "input input-bordered w-full"),
-    (forms.EmailInput, "input input-bordered w-full"),
-    (forms.PasswordInput, "input input-bordered w-full"),
-    (forms.NumberInput, "input input-bordered w-full"),
-    (forms.TextInput, "input input-bordered w-full"),
+    (forms.SelectMultiple, "select w-full"),
+    (forms.Select, "select w-full"),
+    (forms.Textarea, "textarea w-full"),
+    (forms.DateInput, "input w-full"),
+    (forms.EmailInput, "input w-full"),
+    (forms.PasswordInput, "input w-full"),
+    (forms.NumberInput, "input w-full"),
+    (forms.TextInput, "input w-full"),
 )
 
 
@@ -257,7 +266,7 @@ class PlantingForm(CropChoiceMixin, DaisyFormMixin, forms.ModelForm):
         widgets = {
             "planted_on": forms.DateInput(attrs={"type": "date"}),
             "harvested_on": forms.DateInput(attrs={"type": "date"}),
-            "fertilizers": forms.CheckboxSelectMultiple,
+            "fertilizers": CheckboxSelectMultiple,
             "note": forms.Textarea(attrs={"rows": 2, "placeholder": "İsteğe bağlı not"}),
         }
 

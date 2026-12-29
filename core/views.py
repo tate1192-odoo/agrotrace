@@ -5,8 +5,9 @@ from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Count, Max, Min, Sum
+from django.db.models import Count, Max, Min, Q, Sum
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -148,16 +149,29 @@ def crops(request):
     qs = (
         Crop.objects.all()
         .annotate(
-            planting_count=Count("plantings", distinct=True),
-            norm_count=Count("norms", distinct=True),
+            planting_count=Count(
+                "plantings",
+                filter=Q(plantings__parcel__user=request.user),
+                distinct=True,
+            ),
+            norm_count=Count(
+                "norms",
+                filter=Q(norms__user=request.user),
+                distinct=True,
+            ),
         )
         .order_by("name")
     )
-    return render(request, "core/crop_list.html", {"crops": qs})
+    return render(request, "core/crop_list.html", {
+        "crops": qs,
+        "can_manage_crops": request.user.is_staff,
+    })
 
 
 @login_required
 def crop_form(request, pk=None):
+    if not request.user.is_staff:
+        raise PermissionDenied("Ürün kataloğunu yalnızca yöneticiler düzenleyebilir.")
     crop = get_object_or_404(Crop, pk=pk) if pk else None
     if request.method == "POST":
         form = CropForm(request.POST, instance=crop, user=request.user)
@@ -173,6 +187,8 @@ def crop_form(request, pk=None):
 @login_required
 @require_POST
 def crop_delete(request, pk):
+    if not request.user.is_staff:
+        raise PermissionDenied("Ürün kataloğunu yalnızca yöneticiler düzenleyebilir.")
     crop = get_object_or_404(Crop, pk=pk)
     if crop.plantings.exists() or crop.norms.exists():
         messages.error(request, f"“{crop.name}” ekim veya norm kayıtlarında kullanılıyor; silinemez.")

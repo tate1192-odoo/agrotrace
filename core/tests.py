@@ -83,6 +83,9 @@ class CropCatalogueTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("5550000010", "secret", name="Onuncu")
         self.other_user = User.objects.create_user("5550000011", "secret", name="Onbirinci")
+        self.staff = User.objects.create_user(
+            "5550000019", "secret", name="Yönetici", is_staff=True, is_superuser=True
+        )
         self.parcel = Parcel.objects.create(user=self.user, cadastral_no="10/1", decare=10)
         self.crop = Crop.objects.get_or_create(name="nohut")[0]
 
@@ -107,19 +110,19 @@ class CropCatalogueTests(TestCase):
         self.assertContains(response, "buğday")
 
     def test_crop_create_via_view_normalizes_and_saves(self):
-        self.client.force_login(self.user)
+        self.client.force_login(self.staff)
         response = self.client.post(reverse("crop_new"), {"name": "  Soya  "})
         self.assertRedirects(response, reverse("crops"))
         self.assertTrue(Crop.objects.filter(name="soya").exists())
 
     def test_crop_create_duplicate_name_shows_error(self):
-        self.client.force_login(self.user)
+        self.client.force_login(self.staff)
         response = self.client.post(reverse("crop_new"), {"name": " NOHUT "})
         self.assertEqual(response.status_code, 200)
         self.assertIn("name", response.context["form"].errors)
 
     def test_crop_edit_via_view(self):
-        self.client.force_login(self.user)
+        self.client.force_login(self.staff)
         response = self.client.post(
             reverse("crop_edit", args=[self.crop.pk]),
             {"name": " Kırmızı Nohut "},
@@ -130,24 +133,55 @@ class CropCatalogueTests(TestCase):
 
     def test_crop_delete_unused(self):
         extra = Crop.objects.create(name="fiğ")
-        self.client.force_login(self.user)
+        self.client.force_login(self.staff)
         response = self.client.post(reverse("crop_delete", args=[extra.pk]))
         self.assertRedirects(response, reverse("crops"))
         self.assertFalse(Crop.objects.filter(pk=extra.pk).exists())
 
     def test_crop_delete_in_use_is_blocked(self):
         Planting.objects.create(parcel=self.parcel, year=2027, crop=self.crop)
-        self.client.force_login(self.user)
+        self.client.force_login(self.staff)
         response = self.client.post(reverse("crop_delete", args=[self.crop.pk]), follow=True)
         self.assertTrue(Crop.objects.filter(pk=self.crop.pk).exists())
         self.assertContains(response, "silinemez")
 
     def test_crop_delete_in_norm_is_blocked(self):
         Norm.objects.create(user=self.user, year=2027, crop=self.crop, item="tohum", rate_kg_da=12)
-        self.client.force_login(self.user)
+        self.client.force_login(self.staff)
         response = self.client.post(reverse("crop_delete", args=[self.crop.pk]))
         self.assertRedirects(response, reverse("crops"))
         self.assertTrue(Crop.objects.filter(pk=self.crop.pk).exists())
+
+    def test_standard_user_can_only_read_crop_catalogue(self):
+        extra = Crop.objects.create(name="fiğ")
+        self.client.force_login(self.user)
+        listing = self.client.get(reverse("crops"))
+        self.assertEqual(listing.status_code, 200)
+        self.assertContains(listing, "yalnızca görüntüleyebilirsiniz")
+        self.assertNotContains(listing, reverse("crop_new"))
+        self.assertEqual(self.client.get(reverse("crop_new")).status_code, 403)
+        self.assertEqual(self.client.post(reverse("crop_new"), {"name": "soya"}).status_code, 403)
+        self.assertEqual(self.client.get(reverse("crop_edit", args=[self.crop.pk])).status_code, 403)
+        self.assertEqual(self.client.post(reverse("crop_edit", args=[self.crop.pk]), {"name": "x"}).status_code, 403)
+        self.assertEqual(self.client.post(reverse("crop_delete", args=[extra.pk])).status_code, 403)
+        self.assertTrue(Crop.objects.filter(pk=extra.pk).exists())
+
+    def test_crop_counts_are_scoped_to_requesting_user(self):
+        Planting.objects.create(parcel=self.parcel, year=2027, crop=self.crop)
+        Norm.objects.create(user=self.user, year=2027, crop=self.crop, item="tohum", rate_kg_da=12)
+        other_parcel = Parcel.objects.create(user=self.other_user, cadastral_no="11/1", decare=5)
+        Planting.objects.create(parcel=other_parcel, year=2027, crop=self.crop)
+        Norm.objects.create(user=self.other_user, year=2027, crop=self.crop, item="tohum", rate_kg_da=8)
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("crops"))
+        row = next(c for c in response.context["crops"] if c.pk == self.crop.pk)
+        self.assertEqual(row.planting_count, 1)
+        self.assertEqual(row.norm_count, 1)
+        self.client.force_login(self.other_user)
+        response = self.client.get(reverse("crops"))
+        row = next(c for c in response.context["crops"] if c.pk == self.crop.pk)
+        self.assertEqual(row.planting_count, 1)
+        self.assertEqual(row.norm_count, 1)
 
 
 class BlockCatalogueTests(TestCase):

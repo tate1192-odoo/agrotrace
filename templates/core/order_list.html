@@ -8,9 +8,9 @@
   </div>
   {% if years %}
   <form method="get" class="flex items-end gap-2">
-    <label class="form-control" for="year">
-      <span class="label-text text-xs opacity-70">Yıl</span>
-      <select name="year" id="year" class="select select-bordered select-sm" onchange="this.form.submit()">
+    <label class="flex flex-col gap-1" for="year">
+      <span class="text-xs opacity-70">Yıl</span>
+      <select name="year" id="year" class="select select-sm" onchange="this.form.submit()">
         {% for y in years %}<option value="{{ y }}" {% if selected == y %}selected{% endif %}>{{ y }}</option>{% endfor %}
       </select>
     </label>

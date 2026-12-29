@@ -4,9 +4,9 @@
 <div class="flex items-end justify-between gap-3 flex-wrap mb-4">
   <h1 class="text-2xl font-bold">İklim verisi <span class="text-sm font-normal opacity-60">ortak referans — bütün kullanıcılar aynı veriyi okur</span></h1>
   <form method="get" class="flex items-end gap-2">
-    <label class="form-control" for="station">
-      <span class="label-text text-xs opacity-70">İstasyon</span>
-      <select name="station" id="station" class="select select-bordered select-sm" onchange="this.form.submit()">
+    <label class="flex flex-col gap-1" for="station">
+      <span class="text-xs opacity-70">İstasyon</span>
+      <select name="station" id="station" class="select select-sm" onchange="this.form.submit()">
         {% for s in stations %}<option value="{{ s.station }}" {% if s.station == station %}selected{% endif %}>{{ s.station }}</option>{% endfor %}
       </select>
     </label>
