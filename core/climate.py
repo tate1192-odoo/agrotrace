@@ -100,8 +100,12 @@ COLUMNS = (
 )
 
 
-def pick_station(cells, default=DEFAULT_STATION):
-    """First climate cell (most common first) that has a calibration."""
+def pick_station(cells, default=None):
+    """First climate cell (most common first) that has a calibration.
+
+    Returns ``default`` (None by default) when no cell is calibrated; a
+    station without calibration must never silently reuse merkez's numbers.
+    """
     for cell in cells:
         if cell in CALIBRATIONS:
             return cell

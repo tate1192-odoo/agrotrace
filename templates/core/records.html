@@ -28,8 +28,11 @@
   var table = new Tabulator("#kayitlar", {
     ajaxURL: "{% url 'api_records' %}",
     ajaxResponse: function (url, params, response) {
-      return response.data;
+      return {last_page: response.last_page, data: response.data};
     },
+    pagination: true,
+    paginationMode: "remote",
+    paginationSize: 50,
     layout: "fitColumns",
     placeholder: "Kayıt yok",
     headerFilterPlaceholder: "süz",

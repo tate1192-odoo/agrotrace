@@ -140,16 +140,20 @@ class ParcelAdmin(UnfoldModelAdmin):
 
 @admin.register(Planting)
 class PlantingAdmin(UnfoldModelAdmin):
-    list_display = ("year", "parcel", "crop", "variety", "decare", "planted_on", "harvested_on", "status")
+    list_display = ("year", "parcel", "crop", "variety", "parcel_decare", "planted_on", "harvested_on", "status")
     list_filter = ("year", "status", "parcel__user")
     search_fields = ("crop__name", "parcel__cadastral_no")
     filter_horizontal = ("fertilizers",)
     list_select_related = ("parcel", "crop", "parcel__user")
 
+    @admin.display(description="dönüm", ordering="parcel__decare")
+    def parcel_decare(self, obj):
+        return obj.parcel.decare
+
 
 @admin.register(Norm)
 class NormAdmin(UnfoldModelAdmin):
-    list_display = ("year", "crop", "item", "kind", "rate_kg_da", "unit_price")
+    list_display = ("year", "crop", "date", "item", "kind", "rate_kg_da", "unit_price")
     list_filter = ("user", "year", "kind", "crop")
     list_editable = ("rate_kg_da", "unit_price")
     list_select_related = ("user", "crop")
@@ -173,7 +177,7 @@ class HourlySoilClimateAdmin(UnfoldModelAdmin):
 
 @admin.register(Application)
 class ApplicationAdmin(UnfoldModelAdmin):
-    list_display = ("planting", "date", "kind", "item", "rate_kg_da", "quantity_kg", "amount_try")
+    list_display = ("planting", "date", "kind", "item", "rate_kg_da", "quantity_kg")
     list_filter = ("kind", "planting__parcel__user")
     list_select_related = ("planting", "planting__parcel", "planting__crop")
 

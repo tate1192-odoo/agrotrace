@@ -38,7 +38,7 @@
     {% if related.applications %}
     <div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
       <table class="table table-zebra table-sm">
-        <thead><tr><th>Tarih</th><th>Tür</th><th>Kalem</th><th class="text-right">Miktar kg</th><th class="text-right">Tutar TL</th><th></th></tr></thead>
+        <thead><tr><th>Tarih</th><th>Tür</th><th>Kalem</th><th class="text-right">Miktar kg</th><th></th></tr></thead>
         <tbody>
         {% for a in related.applications %}
           <tr>
@@ -46,7 +46,6 @@
             <td>{{ a.get_kind_display }}</td>
             <td>{{ a.item|default:"—" }}</td>
             <td class="text-right">{{ a.quantity_kg|default_if_none:"" }}</td>
-            <td class="text-right">{{ a.amount_try|default_if_none:"" }}</td>
             <td class="text-right"><a href="{% url 'record_edit' 'application' a.pk %}">Düzenle</a></td>
           </tr>
         {% endfor %}

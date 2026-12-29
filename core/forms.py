@@ -303,8 +303,9 @@ class PlantingForm(CropChoiceMixin, DaisyFormMixin, forms.ModelForm):
 class NormForm(CropChoiceMixin, DaisyFormMixin, forms.ModelForm):
     class Meta:
         model = Norm
-        fields = ["year", "crop", "item", "kind", "rate_kg_da", "unit_price", "note"]
+        fields = ["year", "crop", "date", "item", "kind", "rate_kg_da", "unit_price", "note"]
         widgets = {
+            "date": forms.DateInput(attrs={"type": "date"}),
             "note": forms.Textarea(attrs={"rows": 2}),
         }
 
@@ -312,15 +313,20 @@ class NormForm(CropChoiceMixin, DaisyFormMixin, forms.ModelForm):
         super().__init__(*args, user=user, **kwargs)
         if self.instance.pk is None:
             self.fields["year"].initial = timezone.localdate().year
+            self.fields["date"].initial = timezone.localdate()
         self.fields["year"].help_text = "Normun geçerli olduğu sezon."
+        self.fields["date"].help_text = "Normun uygulanacağı tarih; yıl ile aynı olmalı."
 
     def clean(self):
         cleaned_data = super().clean()
         year = cleaned_data.get("year")
         crop = cleaned_data.get("crop")
-        item = cleaned_data.get("item")
+        item = " ".join((cleaned_data.get("item") or "").split())
+        cleaned_data["item"] = item
         if self.user is not None and year and crop and crop.pk and item:
-            qs = Norm.objects.filter(user=self.user, year=year, crop=crop, item=item)
+            qs = Norm.objects.filter(
+                user=self.user, year=year, crop=crop, item__iexact=item
+            )
             if self.instance and self.instance.pk:
                 qs = qs.exclude(pk=self.instance.pk)
             if qs.exists():
@@ -341,7 +347,7 @@ def _setup_planting_field(form, user):
 class ApplicationForm(DaisyFormMixin, forms.ModelForm):
     class Meta:
         model = Application
-        fields = ["planting", "date", "kind", "item", "rate_kg_da", "quantity_kg", "amount_try", "note"]
+        fields = ["planting", "date", "kind", "item", "rate_kg_da", "quantity_kg", "note"]
         widgets = {
             "date": forms.DateInput(attrs={"type": "date"}),
             "note": forms.Textarea(attrs={"rows": 2}),
@@ -364,15 +370,6 @@ class HarvestForm(DaisyFormMixin, forms.ModelForm):
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         _setup_planting_field(self, user)
-
-    def clean_planting(self):
-        planting = self.cleaned_data["planting"]
-        qs = Harvest.objects.filter(planting=planting)
-        if self.instance and self.instance.pk:
-            qs = qs.exclude(pk=self.instance.pk)
-        if qs.exists():
-            raise forms.ValidationError("Bu ekime zaten hasat kaydı girilmiş.")
-        return planting
 
 
 class CostForm(DaisyFormMixin, forms.ModelForm):

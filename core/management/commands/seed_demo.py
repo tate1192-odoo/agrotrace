@@ -279,7 +279,11 @@ class Command(BaseCommand):
 
     def _cleanup_user_data(self, user):
         """Remove only this demo user's owned rows, keeping the account/password."""
-        Planting.objects.filter(parcel__user=user).delete()
+        plantings = Planting.objects.filter(parcel__user=user)
+        Application.objects.filter(planting__in=plantings).delete()
+        Harvest.objects.filter(planting__in=plantings).delete()
+        Cost.objects.filter(planting__in=plantings).delete()
+        plantings.delete()
         Measurement.objects.filter(user=user).delete()
         Document.objects.filter(user=user).delete()
         Parcel.objects.filter(user=user).delete()
@@ -356,6 +360,7 @@ class Command(BaseCommand):
                     user=user,
                     year=year,
                     crop=crop,
+                    date=date(year, *norm_row["date"]),
                     item=norm_row["item"],
                     kind=norm_row["kind"],
                     rate_kg_da=dec(norm_row["rate"]),
@@ -382,7 +387,6 @@ class Command(BaseCommand):
                     item=app_row["item"],
                     rate_kg_da=dec(app_row["rate"]),
                     quantity_kg=quantity,
-                    amount_try=None,
                     note="Demo uygulaması",
                 )
 

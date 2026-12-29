@@ -7,7 +7,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Count, Max, Min, Q, Sum
+from django.db.models import Count, Max, Min, Prefetch, ProtectedError, Q, Sum
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -92,24 +92,30 @@ def _window_station_for(user):
 
 @login_required
 def dashboard(request):
-    parcels = Parcel.objects.filter(user=request.user)
-    fields = parcels.filter(kind=Parcel.Kind.FIELD)
+    parcel_stats = Parcel.objects.filter(user=request.user).aggregate(
+        parcels=Count("id"),
+        fields=Count("id", filter=Q(kind=Parcel.Kind.FIELD)),
+        meadows=Count("id", filter=Q(kind=Parcel.Kind.MEADOW)),
+        field_decares=Sum("decare", filter=Q(kind=Parcel.Kind.FIELD)),
+        meadow_decares=Sum("decare", filter=Q(kind=Parcel.Kind.MEADOW)),
+    )
     plantings = Planting.objects.filter(parcel__user=request.user)
     stats = {
-        "parcels": parcels.count(),
-        "fields": fields.count(),
-        "field_decares": round(fields.aggregate(t=Sum("decare"))["t"] or 0, 2),
-        "meadow_decares": round(parcels.filter(kind=Parcel.Kind.MEADOW).aggregate(t=Sum("decare"))["t"] or 0, 2),
-        "meadows": parcels.filter(kind=Parcel.Kind.MEADOW).count(),
+        "parcels": parcel_stats["parcels"],
+        "fields": parcel_stats["fields"],
+        "field_decares": round(parcel_stats["field_decares"] or Decimal("0"), 2),
+        "meadow_decares": round(parcel_stats["meadow_decares"] or Decimal("0"), 2),
+        "meadows": parcel_stats["meadows"],
         "plantings": plantings.exclude(status=Planting.Status.CANCELLED).count(),
     }
     window_station = _window_station_for(request.user)
+    window = climate_data.climate_window(window_station, 8) if window_station else []
     return render(request, "core/dashboard.html", {
         "stats": stats,
-        "plantings": plantings.select_related("parcel", "crop")[:5],
-        "window": climate_data.climate_window(window_station, 8),
+        "plantings": plantings.select_related("parcel", "parcel__locality", "crop")[:5],
+        "window": window,
         "window_station": window_station,
-        "window_calibration": climate_data.CALIBRATIONS[window_station],
+        "window_calibration": climate_data.CALIBRATIONS.get(window_station) if window_station else None,
     })
 
 
@@ -297,7 +303,7 @@ RECORD_KINDS = {
         "singular": "Ekim",
         "model": Planting,
         "form": PlantingForm,
-        "list": lambda user: Planting.objects.filter(parcel__user=user).select_related("parcel", "crop").prefetch_related("fertilizers").order_by("-year", "parcel__cadastral_no"),
+        "list": lambda user: Planting.objects.filter(parcel__user=user).select_related("parcel", "parcel__locality", "crop").prefetch_related("fertilizers").order_by("-year", "parcel__cadastral_no"),
         "lookup": lambda user: {"parcel__user": user},
         "columns": [
             ("Yıl", lambda o: o.year, True),
@@ -315,11 +321,12 @@ RECORD_KINDS = {
         "singular": "Norm",
         "model": Norm,
         "form": NormForm,
-        "list": lambda user: Norm.objects.filter(user=user).select_related("crop").order_by("-year", "crop__name", "kind", "item"),
+        "list": lambda user: Norm.objects.filter(user=user).select_related("crop").order_by("-year", "crop__name", "date", "kind", "item"),
         "lookup": lambda user: {"user": user},
         "columns": [
             ("Yıl", lambda o: o.year, True),
             ("Ürün", lambda o: o.crop, False),
+            ("Tarih", lambda o: _date(o.date), False),
             ("Kalem", lambda o: o.item, False),
             ("Tür", lambda o: o.get_kind_display(), False),
             ("Doz kg/da", lambda o: o.rate_kg_da, True),
@@ -332,7 +339,7 @@ RECORD_KINDS = {
         "singular": "Uygulama",
         "model": Application,
         "form": ApplicationForm,
-        "list": lambda user: Application.objects.filter(planting__parcel__user=user).select_related("planting__parcel").order_by("-date", "-id"),
+        "list": lambda user: Application.objects.filter(planting__parcel__user=user).select_related("planting__parcel", "planting__parcel__locality", "planting__crop").order_by("-date", "-id"),
         "lookup": lambda user: {"planting__parcel__user": user},
         "columns": [
             ("Yıl", lambda o: o.planting.year, True),
@@ -343,7 +350,6 @@ RECORD_KINDS = {
             ("Kalem", lambda o: o.item, False),
             ("Doz kg/da", lambda o: o.rate_kg_da, True),
             ("Miktar kg", lambda o: o.quantity_kg, True),
-            ("Tutar TL", lambda o: o.amount_try, True),
             ("Not", lambda o: o.note, False),
         ],
     },
@@ -352,7 +358,7 @@ RECORD_KINDS = {
         "singular": "Hasat",
         "model": Harvest,
         "form": HarvestForm,
-        "list": lambda user: Harvest.objects.filter(planting__parcel__user=user).select_related("planting__parcel").order_by("-date", "-id"),
+        "list": lambda user: Harvest.objects.filter(planting__parcel__user=user).select_related("planting__parcel", "planting__parcel__locality", "planting__crop").order_by("-date", "-id"),
         "lookup": lambda user: {"planting__parcel__user": user},
         "columns": [
             ("Yıl", lambda o: o.planting.year, True),
@@ -372,7 +378,7 @@ RECORD_KINDS = {
         "singular": "Maliyet",
         "model": Cost,
         "form": CostForm,
-        "list": lambda user: Cost.objects.filter(planting__parcel__user=user).select_related("planting__parcel").order_by("-id"),
+        "list": lambda user: Cost.objects.filter(planting__parcel__user=user).select_related("planting__parcel", "planting__parcel__locality", "planting__crop").order_by("-date", "-id"),
         "lookup": lambda user: {"planting__parcel__user": user},
         "columns": [
             ("Yıl", lambda o: o.planting.year, True),
@@ -521,7 +527,24 @@ def record_edit(request, kind, pk):
 def record_delete(request, kind, pk):
     config = _kind_config(kind)
     instance = get_object_or_404(config["model"], pk=pk, **config["lookup"](request.user))
-    instance.delete()
+    try:
+        with transaction.atomic():
+            instance.delete()
+    except ProtectedError:
+        if kind == "planting":
+            counts = instance.related_counts()
+            messages.error(
+                request,
+                "Bu ekime bağlı kayıtlar var "
+                f"({counts['applications']} uygulama, {counts['harvests']} hasat, "
+                f"{counts['costs']} maliyet); önce onları silin.",
+            )
+        else:
+            messages.error(
+                request,
+                f"{config['singular']} başka kayıtlar tarafından kullanıldığı için silinemedi.",
+            )
+        return redirect("record_list", kind=kind)
     messages.success(request, f"{config['singular']} silindi.")
     return redirect("record_list", kind=kind)
 
@@ -531,14 +554,24 @@ def records(request):
     return render(request, "core/records.html")
 
 
+def _api_number(value):
+    return float(value) if value is not None else None
+
+
 @login_required
 def api_records(request):
-    """Flattened yearly records (planting, application, harvest, cost) as JSON for the table."""
+    """Flattened yearly records (planting, application, harvest, cost) as JSON."""
     rows = []
     plantings = (
         Planting.objects.filter(parcel__user=request.user)
-        .select_related("parcel", "crop")
-        .prefetch_related("applications", "harvests", "costs", "fertilizers")
+        .exclude(status=Planting.Status.CANCELLED)
+        .select_related("parcel", "parcel__locality", "crop")
+        .prefetch_related(
+            Prefetch("applications", queryset=Application.objects.order_by("date", "id")),
+            Prefetch("harvests", queryset=Harvest.objects.order_by("date", "id")),
+            Prefetch("costs", queryset=Cost.objects.order_by("date", "id")),
+            "fertilizers",
+        )
         .order_by("-year", "parcel__cadastral_no")
     )
     for p in plantings:
@@ -554,7 +587,7 @@ def api_records(request):
             "date": p.planted_on.isoformat() if p.planted_on else "",
             "item": "",
             "fertilizers": ", ".join(f.name for f in p.fertilizers.all()),
-            "decare": p.parcel.decare,
+            "decare": _api_number(p.parcel.decare),
             "rate_kg_da": None,
             "quantity_kg": None,
             "amount_try": None,
@@ -571,9 +604,9 @@ def api_records(request):
                 "date": a.date.isoformat() if a.date else "",
                 "item": a.item,
                 "decare": None,
-                "rate_kg_da": a.rate_kg_da,
-                "quantity_kg": a.quantity_kg,
-                "amount_try": float(a.amount_try) if a.amount_try is not None else None,
+                "rate_kg_da": _api_number(a.rate_kg_da),
+                "quantity_kg": _api_number(a.quantity_kg),
+                "amount_try": None,
                 "kg_per_da": None,
                 "total_kg": None,
                 "moisture_pct": None,
@@ -589,10 +622,10 @@ def api_records(request):
                 "decare": None,
                 "rate_kg_da": None,
                 "quantity_kg": None,
-                "amount_try": float(h.revenue_try) if h.revenue_try is not None else None,
-                "kg_per_da": h.kg_per_da,
-                "total_kg": h.total_kg,
-                "moisture_pct": h.moisture_pct,
+                "amount_try": _api_number(h.revenue_try),
+                "kg_per_da": _api_number(h.kg_per_da),
+                "total_kg": _api_number(h.total_kg),
+                "moisture_pct": _api_number(h.moisture_pct),
                 "status": "",
                 "note": h.note,
             })
@@ -604,15 +637,34 @@ def api_records(request):
                 "item": c.item,
                 "decare": None,
                 "rate_kg_da": None,
-                "quantity_kg": c.quantity,
-                "amount_try": float(c.amount_try) if c.amount_try is not None else None,
+                "quantity_kg": _api_number(c.quantity),
+                "amount_try": _api_number(c.amount_try),
                 "kg_per_da": None,
                 "total_kg": None,
                 "moisture_pct": None,
                 "status": "",
                 "note": c.note,
             })
-    return JsonResponse({"data": rows})
+
+    try:
+        page = max(1, int(request.GET.get("page", 1)))
+    except (TypeError, ValueError):
+        page = 1
+    try:
+        size = int(request.GET.get("size") or request.GET.get("page_size") or 100)
+    except (TypeError, ValueError):
+        size = 100
+    size = max(1, min(size, 500))
+    total = len(rows)
+    last_page = max(1, (total + size - 1) // size)
+    page = min(page, last_page)
+    start = (page - 1) * size
+    return JsonResponse({
+        "data": rows[start:start + size],
+        "page": page,
+        "last_page": last_page,
+        "total": total,
+    })
 
 
 @login_required
@@ -626,6 +678,8 @@ def climate(request):
     station = request.GET.get("station", "")
     if station not in station_names:
         station = climate_data.pick_station(station_names)
+        if station is None and station_names:
+            station = station_names[0]
     calibration = climate_data.CALIBRATIONS.get(station)
     return render(request, "core/climate.html", {
         "stations": stations,
