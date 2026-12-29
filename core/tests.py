@@ -1,8 +1,11 @@
+import os
 from datetime import date
 from decimal import Decimal
+from io import StringIO
 
 from django.core.exceptions import ValidationError
 from django.core.cache import cache
+from django.core.management import call_command
 from django.contrib.auth.forms import ReadOnlyPasswordHashWidget
 from django.db.models import ProtectedError
 from django.test import TestCase
@@ -800,3 +803,18 @@ class AdminPagesTests(TestCase):
         self.client.force_login(self.admin_user)
         response = self.client.get(reverse("admin:core_planting_changelist"))
         self.assertEqual(response.status_code, 200)
+
+
+class SeedDemoCommandTests(TestCase):
+    def test_reset_password_uses_fixed_default(self):
+        call_command("seed_demo", "--reset-password", stdout=StringIO())
+        user = User.objects.get(phone="5550000000")
+        self.assertTrue(user.check_password("agrotrace2026"))
+
+    def test_reset_password_honours_env_override(self):
+        os.environ["DEMO_PASSWORD"] = "gizli-demo-pass"
+        self.addCleanup(os.environ.pop, "DEMO_PASSWORD", None)
+        call_command("seed_demo", "--reset-password", stdout=StringIO())
+        user = User.objects.get(phone="5550000000")
+        self.assertTrue(user.check_password("gizli-demo-pass"))
+

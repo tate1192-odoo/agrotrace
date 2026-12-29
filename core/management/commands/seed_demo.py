@@ -1,4 +1,4 @@
-import secrets
+import os
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
@@ -9,6 +9,9 @@ from core.models import (
 )
 
 
+DEFAULT_DEMO_PASSWORD = "agrotrace2026"
+
+
 class Command(BaseCommand):
     help = "Create the prototype user and demo parcel/year/norm data."
 
@@ -16,7 +19,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--reset-password",
             action="store_true",
-            help="Generate and set a new password for the demo user.",
+            help="Reset the demo user password (DEMO_PASSWORD env, default agrotrace2026).",
         )
 
     @transaction.atomic
@@ -27,7 +30,7 @@ class Command(BaseCommand):
         )
         generated_password = None
         if created or options["reset_password"]:
-            generated_password = secrets.token_urlsafe(16)
+            generated_password = os.environ.get("DEMO_PASSWORD") or DEFAULT_DEMO_PASSWORD
             user.set_password(generated_password)
             user.save(update_fields=["password"])
 
@@ -72,9 +75,9 @@ class Command(BaseCommand):
             )
         if generated_password:
             self.stdout.write(self.style.SUCCESS(
-                f"Demo hazır. Giriş: telefon 555 000 00 00 · yeni şifre {generated_password}"
+                f"Demo hazır. Giriş: telefon 555 000 00 00 · şifre {generated_password}"
             ))
         else:
             self.stdout.write(self.style.SUCCESS(
-                "Demo hazır. Mevcut demo kullanıcısının şifresi değiştirilmedi."
+                "Demo hazır. Mevcut demo kullanıcısının şifresi değiştirilmedi (sıfırlamak için --reset-password)."
             ))
