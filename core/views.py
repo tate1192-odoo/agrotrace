@@ -264,7 +264,11 @@ def order_list(request):
         for planting in plantings:
             plantings_by_crop[planting.crop_id].append(planting)
 
-        norms = Norm.objects.filter(user=request.user, year=selected).select_related("crop").order_by("crop__name", "kind", "item")
+        norms = (
+            Norm.objects.filter(user=request.user, year=selected)
+            .select_related("crop", "product")
+            .order_by("crop__name", "product__kind", "product__name", "date")
+        )
         for norm in norms:
             crop_plantings = plantings_by_crop.get(norm.crop_id, [])
             decares = sum(
@@ -273,12 +277,13 @@ def order_list(request):
             )
             if decares <= 0:
                 continue
-            quantity = decares * (norm.rate_kg_da or Decimal("0"))
+            quantity = decares * (norm.rate_per_da or Decimal("0"))
             unit_price = norm.unit_price or Decimal("0")
             rows.append({
                 "crop": norm.crop,
-                "kind": norm.get_kind_display(),
-                "item": norm.item,
+                "kind": norm.product.get_kind_display(),
+                "item": norm.product.name,
+                "unit": norm.unit or norm.product.default_unit,
                 "parcel_count": len(crop_plantings),
                 "decares": decares.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
                 "quantity": quantity.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP),
@@ -321,15 +326,16 @@ RECORD_KINDS = {
         "singular": "Norm",
         "model": Norm,
         "form": NormForm,
-        "list": lambda user: Norm.objects.filter(user=user).select_related("crop").order_by("-year", "crop__name", "date", "kind", "item"),
+        "list": lambda user: Norm.objects.filter(user=user).select_related("crop", "product").order_by("-year", "crop__name", "date", "product__kind", "product__name"),
         "lookup": lambda user: {"user": user},
         "columns": [
             ("Yıl", lambda o: o.year, True),
             ("Ürün", lambda o: o.crop, False),
             ("Tarih", lambda o: _date(o.date), False),
-            ("Kalem", lambda o: o.item, False),
-            ("Tür", lambda o: o.get_kind_display(), False),
-            ("Doz kg/da", lambda o: o.rate_kg_da, True),
+            ("Girdi", lambda o: o.product.name, False),
+            ("Tür", lambda o: o.product.get_kind_display(), False),
+            ("Miktar/dönüm", lambda o: o.rate_per_da, True),
+            ("Birim", lambda o: o.unit, False),
             ("Fiyat TL", lambda o: o.unit_price, True),
             ("Not", lambda o: o.note, False),
         ],
@@ -339,17 +345,18 @@ RECORD_KINDS = {
         "singular": "Uygulama",
         "model": Application,
         "form": ApplicationForm,
-        "list": lambda user: Application.objects.filter(planting__parcel__user=user).select_related("planting__parcel", "planting__parcel__locality", "planting__crop").order_by("-date", "-id"),
+        "list": lambda user: Application.objects.filter(planting__parcel__user=user).select_related("planting__parcel", "planting__parcel__locality", "planting__crop", "product").order_by("-date", "-id"),
         "lookup": lambda user: {"planting__parcel__user": user},
         "columns": [
             ("Yıl", lambda o: o.planting.year, True),
             ("Parsel", lambda o: f"{o.planting.parcel.cadastral_no} · {o.planting.parcel.locality}", False),
             ("Ürün", lambda o: o.planting.crop, False),
             ("Tarih", lambda o: _date(o.date), False),
-            ("Tür", lambda o: o.get_kind_display(), False),
-            ("Kalem", lambda o: o.item, False),
-            ("Doz kg/da", lambda o: o.rate_kg_da, True),
-            ("Miktar kg", lambda o: o.quantity_kg, True),
+            ("Tür", lambda o: o.product.get_kind_display(), False),
+            ("Girdi", lambda o: o.product.name, False),
+            ("Doz/dönüm", lambda o: o.rate_per_da, True),
+            ("Miktar", lambda o: o.quantity, True),
+            ("Birim", lambda o: o.unit, False),
             ("Not", lambda o: o.note, False),
         ],
     },
@@ -512,7 +519,7 @@ def record_edit(request, kind, pk):
     related = None
     if kind == "planting" and instance.pk:
         related = {
-            "applications": instance.applications.order_by("-date", "-id"),
+            "applications": instance.applications.select_related("product").order_by("-date", "-id"),
             "harvests": instance.harvests.order_by("-date", "-id"),
             "costs": instance.costs.order_by("-id"),
         }
@@ -567,7 +574,10 @@ def api_records(request):
         .exclude(status=Planting.Status.CANCELLED)
         .select_related("parcel", "parcel__locality", "crop")
         .prefetch_related(
-            Prefetch("applications", queryset=Application.objects.order_by("date", "id")),
+            Prefetch(
+                "applications",
+                queryset=Application.objects.select_related("product").order_by("date", "id"),
+            ),
             Prefetch("harvests", queryset=Harvest.objects.order_by("date", "id")),
             Prefetch("costs", queryset=Cost.objects.order_by("date", "id")),
             "fertilizers",
@@ -588,8 +598,9 @@ def api_records(request):
             "item": "",
             "fertilizers": ", ".join(f.name for f in p.fertilizers.all()),
             "decare": _api_number(p.parcel.decare),
-            "rate_kg_da": None,
-            "quantity_kg": None,
+            "rate_per_da": None,
+            "quantity": None,
+            "unit": "",
             "amount_try": None,
             "kg_per_da": None,
             "total_kg": None,
@@ -600,12 +611,13 @@ def api_records(request):
         for a in p.applications.all():
             rows.append({
                 **base,
-                "kind": a.get_kind_display(),
+                "kind": a.product.get_kind_display(),
                 "date": a.date.isoformat() if a.date else "",
-                "item": a.item,
+                "item": a.product.name,
                 "decare": None,
-                "rate_kg_da": _api_number(a.rate_kg_da),
-                "quantity_kg": _api_number(a.quantity_kg),
+                "rate_per_da": _api_number(a.rate_per_da),
+                "quantity": _api_number(a.quantity),
+                "unit": a.unit or a.product.default_unit,
                 "amount_try": None,
                 "kg_per_da": None,
                 "total_kg": None,
@@ -620,8 +632,9 @@ def api_records(request):
                 "date": h.date.isoformat() if h.date else "",
                 "item": "",
                 "decare": None,
-                "rate_kg_da": None,
-                "quantity_kg": None,
+                "rate_per_da": None,
+                "quantity": None,
+                "unit": "",
                 "amount_try": _api_number(h.revenue_try),
                 "kg_per_da": _api_number(h.kg_per_da),
                 "total_kg": _api_number(h.total_kg),
@@ -636,8 +649,9 @@ def api_records(request):
                 "date": c.date.isoformat() if c.date else "",
                 "item": c.item,
                 "decare": None,
-                "rate_kg_da": None,
-                "quantity_kg": _api_number(c.quantity),
+                "rate_per_da": None,
+                "quantity": _api_number(c.quantity),
+                "unit": c.unit,
                 "amount_try": _api_number(c.amount_try),
                 "kg_per_da": None,
                 "total_kg": None,

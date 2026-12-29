@@ -176,6 +176,7 @@ UNFOLD = {
                 "separator": True,
                 "items": [
                     {"title": "Ürünler", "icon": "eco", "link": reverse_lazy("admin:core_crop_changelist"), "permission": _admin_perm("core.view_crop")},
+                    {"title": "Girdiler", "icon": "inventory_2", "link": reverse_lazy("admin:core_inputitem_changelist"), "permission": _admin_perm("core.view_inputitem")},
                     {"title": "Bakı yönleri", "icon": "explore", "link": reverse_lazy("admin:core_aspect_changelist"), "permission": _admin_perm("core.view_aspect")},
                     {"title": "Gübreler", "icon": "compost", "link": reverse_lazy("admin:core_fertilizer_changelist"), "permission": _admin_perm("core.view_fertilizer")},
                     {"title": "Mevkiler", "icon": "location_on", "link": reverse_lazy("admin:core_locality_changelist"), "permission": _admin_perm("core.view_locality")},

@@ -179,6 +179,67 @@ class Fertilizer(models.Model):
         return self.name
 
 
+class InputItem(models.Model):
+    """Shared Odoo-style input/product catalogue for norms and applications."""
+    class Kind(models.TextChoices):
+        SEED = "seed", "Tohum"
+        FERTILIZER = "fertilizer", "Gübre"
+        PESTICIDE = "pesticide", "İlaç"
+        LABOR = "labor", "İşçilik"
+        IRRIGATION = "irrigation", "Sulama"
+        OTHER = "other", "Diğer"
+
+    class Unit(models.TextChoices):
+        KG = "kg", "kg"
+        LT = "lt", "litre"
+        DA = "da", "dönüm"
+        ADET = "adet", "adet"
+        SAAT = "saat", "saat"
+        M3 = "m3", "m³"
+
+    kind_units = {
+        Kind.SEED: Unit.KG,
+        Kind.FERTILIZER: Unit.KG,
+        Kind.PESTICIDE: Unit.LT,
+        Kind.LABOR: Unit.DA,
+        Kind.IRRIGATION: Unit.M3,
+        Kind.OTHER: Unit.KG,
+    }
+
+    name = models.CharField("girdi adı", max_length=80)
+    kind = models.CharField("tür", max_length=12, choices=Kind.choices, default=Kind.OTHER)
+    default_unit = models.CharField(
+        "varsayılan birim", max_length=10, choices=Unit.choices, default=Unit.KG
+    )
+
+    class Meta:
+        constraints = [models.UniqueConstraint(Lower("name"), name="inputitem_name_ci_unique")]
+        ordering = ["kind", "name"]
+        verbose_name = "girdi"
+        verbose_name_plural = "girdiler"
+
+    @classmethod
+    def default_unit_for_kind(cls, kind):
+        return cls.kind_units.get(kind, cls.Unit.KG)
+
+    def clean(self):
+        self.name = normalize_lookup_name(self.name)
+        if not self.name:
+            raise ValidationError({"name": "Girdi adı zorunlu."})
+        qs = InputItem.objects.filter(name__iexact=self.name)
+        if self.pk:
+            qs = qs.exclude(pk=self.pk)
+        if qs.exists():
+            raise ValidationError({"name": "Bu girdi zaten kayıtlı."})
+
+    def save(self, *args, **kwargs):
+        self.name = normalize_lookup_name(self.name)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.name} ({self.get_kind_display()})"
+
+
 class ScopedCatalogueMixin:
     """Shared case-insensitive name validation for per-user catalogues."""
 
@@ -358,69 +419,72 @@ class Planting(models.Model):
 
 
 class Norm(UserScopedModel):
-    """Plan norm per year × crop (seed, DAP, AS...). The order list is built from these."""
-    class Kind(models.TextChoices):
-        SEED = "seed", "Tohum"
-        FERTILIZER = "fertilizer", "Gübre"
-        LABOR = "labor", "Çapa / işçilik"
-        PESTICIDE = "pesticide", "İlaç"
-        OTHER = "other", "Diğer"
+    """Plan norm per year × crop (seed, DAP, labour...). The order list is built from these."""
+    Kind = InputItem.Kind
+    Unit = InputItem.Unit
 
     year = models.IntegerField("yıl")
     crop = models.ForeignKey(Crop, verbose_name="ürün", on_delete=models.PROTECT, related_name="norms")
     date = models.DateField("tarih")
-    item = models.CharField("kalem", max_length=60)
-    kind = models.CharField("tür", max_length=10, choices=Kind.choices, default=Kind.FERTILIZER)
-    rate_kg_da = models.DecimalField("doz (kg/da)", max_digits=8, decimal_places=2)
+    product = models.ForeignKey(
+        InputItem, verbose_name="girdi", on_delete=models.PROTECT, related_name="norms"
+    )
+    rate_per_da = models.DecimalField("miktar / dönüm", max_digits=12, decimal_places=2)
+    unit = models.CharField(
+        "birim", max_length=10, choices=InputItem.Unit.choices, blank=True, default=""
+    )
     unit_price = models.DecimalField("birim fiyat", max_digits=12, decimal_places=2, null=True, blank=True)
     note = models.TextField("not", blank=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["user", "year", "crop", "item"], name="norm_unique")]
-        ordering = ["-year", "crop__name", "date", "kind", "item"]
+        constraints = [models.UniqueConstraint(fields=["user", "year", "crop", "product"], name="norm_unique")]
+        ordering = ["-year", "crop__name", "date", "product__kind", "product__name"]
         verbose_name = "norm"
         verbose_name_plural = "normlar"
 
     def __str__(self):
-        return f"{self.year} · {self.crop} · {self.item}"
+        return f"{self.year} · {self.crop} · {self.product}"
 
     def clean(self):
         errors = {}
-        self.item = " ".join((self.item or "").split())
-        if not self.item:
-            errors["item"] = "Kalem zorunlu."
+        if not self.product_id:
+            errors["product"] = "Girdi zorunlu."
+        elif not self.unit:
+            self.unit = self.product.default_unit
         if self.year is not None and not 1900 <= self.year <= 2200:
             errors["year"] = "Yıl 1900 ile 2200 arasında olmalıdır."
         if self.date is None:
             errors["date"] = "Tarih zorunlu."
         elif self.year is not None and self.date.year != self.year:
             errors["date"] = "Norm tarihi norm yılıyla aynı yıl olmalıdır."
-        if self.rate_kg_da is not None and self.rate_kg_da < 0:
-            errors["rate_kg_da"] = "Doz negatif olamaz."
+        if self.rate_per_da is not None and self.rate_per_da < 0:
+            errors["rate_per_da"] = "Miktar negatif olamaz."
         if self.unit_price is not None and self.unit_price < 0:
             errors["unit_price"] = "Birim fiyat negatif olamaz."
         if errors:
             raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
-        self.item = " ".join((self.item or "").split())
+        if not self.unit and self.product_id:
+            self.unit = self.product.default_unit
         super().save(*args, **kwargs)
 
 
 class Application(models.Model):
     """Input used on a planting (fertilizer, pesticide, labour, irrigation)."""
-    class Kind(models.TextChoices):
-        FERTILIZER = "fertilizer", "Gübre"
-        PESTICIDE = "pesticide", "İlaç"
-        LABOR = "labor", "Çapa"
-        IRRIGATION = "irrigation", "Sulama"
+    Kind = InputItem.Kind
+    Unit = InputItem.Unit
 
     planting = models.ForeignKey(Planting, verbose_name="ekim", on_delete=models.PROTECT, related_name="applications")
     date = models.DateField("tarih")
-    kind = models.CharField("tür", max_length=10, choices=Kind.choices, default=Kind.FERTILIZER)
-    item = models.CharField("kalem", max_length=80)
-    rate_kg_da = models.DecimalField("doz (kg/da)", max_digits=10, decimal_places=2, null=True, blank=True)
-    quantity_kg = models.DecimalField("miktar (kg)", max_digits=10, decimal_places=2, null=True, blank=True)
+    product = models.ForeignKey(
+        InputItem, verbose_name="girdi", on_delete=models.PROTECT, related_name="applications"
+    )
+    rate_per_da = models.DecimalField("doz / dönüm", max_digits=10, decimal_places=2, null=True, blank=True)
+    quantity = models.DecimalField("miktar", max_digits=10, decimal_places=2, null=True, blank=True)
+    unit = models.CharField(
+        "birim", max_length=10, choices=InputItem.Unit.choices, blank=True, default=""
+    )
     note = models.TextField("not", blank=True)
 
     class Meta:
@@ -429,14 +493,15 @@ class Application(models.Model):
         verbose_name_plural = "uygulamalar"
 
     def __str__(self):
-        return f"{self.planting} · {self.item or self.get_kind_display()}"
+        return f"{self.planting} · {self.product}"
 
     def clean(self):
         errors = {}
-        self.item = " ".join((self.item or "").split())
-        if not self.item:
-            errors["item"] = "Kalem zorunlu."
-        for field in ("rate_kg_da", "quantity_kg"):
+        if not self.product_id:
+            errors["product"] = "Girdi zorunlu."
+        elif not self.unit:
+            self.unit = self.product.default_unit
+        for field in ("rate_per_da", "quantity"):
             value = getattr(self, field)
             if value is not None and value < 0:
                 errors[field] = "Değer negatif olamaz."
@@ -446,7 +511,8 @@ class Application(models.Model):
             raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
-        self.item = " ".join((self.item or "").split())
+        if not self.unit and self.product_id:
+            self.unit = self.product.default_unit
         super().save(*args, **kwargs)
 
 

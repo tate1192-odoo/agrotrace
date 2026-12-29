@@ -8,8 +8,8 @@ from django.contrib.auth.password_validation import validate_password
 
 from .models import (
     Application, Aspect, Block, Cost, Crop, DailyClimate, Document, Fertilizer,
-    Harvest, HourlySoilClimate, Locality, Measurement, Norm, Parcel, Planting,
-    User, WaterSource,
+    Harvest, HourlySoilClimate, InputItem, Locality, Measurement, Norm, Parcel,
+    Planting, User, WaterSource,
 )
 from .models import normalize_phone
 
@@ -95,6 +95,14 @@ class CropAdmin(UnfoldModelAdmin):
     ordering = ("name",)
 
 
+@admin.register(InputItem)
+class InputItemAdmin(UnfoldModelAdmin):
+    list_display = ("name", "kind", "default_unit")
+    list_filter = ("kind",)
+    search_fields = ("name",)
+    ordering = ("kind", "name")
+
+
 @admin.register(Aspect)
 class AspectAdmin(UnfoldModelAdmin):
     list_display = ("name",)
@@ -153,10 +161,10 @@ class PlantingAdmin(UnfoldModelAdmin):
 
 @admin.register(Norm)
 class NormAdmin(UnfoldModelAdmin):
-    list_display = ("year", "crop", "date", "item", "kind", "rate_kg_da", "unit_price")
-    list_filter = ("user", "year", "kind", "crop")
-    list_editable = ("rate_kg_da", "unit_price")
-    list_select_related = ("user", "crop")
+    list_display = ("year", "crop", "date", "product", "rate_per_da", "unit", "unit_price")
+    list_filter = ("user", "year", "product__kind", "crop")
+    list_editable = ("rate_per_da", "unit_price")
+    list_select_related = ("user", "crop", "product")
 
 
 @admin.register(DailyClimate)
@@ -177,9 +185,9 @@ class HourlySoilClimateAdmin(UnfoldModelAdmin):
 
 @admin.register(Application)
 class ApplicationAdmin(UnfoldModelAdmin):
-    list_display = ("planting", "date", "kind", "item", "rate_kg_da", "quantity_kg")
-    list_filter = ("kind", "planting__parcel__user")
-    list_select_related = ("planting", "planting__parcel", "planting__crop")
+    list_display = ("planting", "date", "product", "rate_per_da", "quantity", "unit")
+    list_filter = ("product__kind", "planting__parcel__user")
+    list_select_related = ("planting", "planting__parcel", "planting__crop", "product")
 
 
 @admin.register(Harvest)

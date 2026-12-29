@@ -23,8 +23,21 @@ from .forms import ApplicationForm, CostForm, HarvestForm, NormForm, ParcelForm,
 from .admin import AgroUserChangeForm, AgroUserCreationForm
 from .models import (
     Application, Aspect, Block, Cost, Crop, DailyClimate, Document, Fertilizer,
-    Harvest, Locality, Measurement, Norm, Parcel, Planting, User, WaterSource,
+    Harvest, InputItem, Locality, Measurement, Norm, Parcel, Planting, User,
+    WaterSource,
 )
+
+
+def get_product(name, kind=InputItem.Kind.OTHER, unit=None):
+    """Return (or create) a shared input item for tests."""
+    item = InputItem.objects.filter(name__iexact=name).first()
+    if item is None:
+        item = InputItem.objects.create(
+            name=name,
+            kind=kind,
+            default_unit=unit or InputItem.default_unit_for_kind(kind),
+        )
+    return item
 
 
 class UserScopedFormTests(TestCase):
@@ -80,7 +93,9 @@ class UserScopedFormTests(TestCase):
         form = ApplicationForm(
             data={
                 "planting": self.other_planting.pk,
-                "kind": Application.Kind.FERTILIZER,
+                "date": "2027-05-01",
+                "product": get_product("DAP", InputItem.Kind.FERTILIZER).pk,
+                "rate_per_da": "1",
             },
             user=self.user,
         )
@@ -155,7 +170,7 @@ class CropCatalogueTests(TestCase):
         self.assertContains(response, "silinemez")
 
     def test_crop_delete_in_norm_is_blocked(self):
-        Norm.objects.create(user=self.user, year=2027, crop=self.crop, date=date(2027, 1, 15), item="tohum", rate_kg_da=12)
+        Norm.objects.create(user=self.user, year=2027, crop=self.crop, date=date(2027, 1, 15), product=get_product("tohum", InputItem.Kind.SEED), rate_per_da=12)
         self.client.force_login(self.staff)
         response = self.client.post(reverse("crop_delete", args=[self.crop.pk]))
         self.assertRedirects(response, reverse("crops"))
@@ -177,10 +192,10 @@ class CropCatalogueTests(TestCase):
 
     def test_crop_counts_are_scoped_to_requesting_user(self):
         Planting.objects.create(parcel=self.parcel, year=2027, crop=self.crop)
-        Norm.objects.create(user=self.user, year=2027, crop=self.crop, date=date(2027, 1, 15), item="tohum", rate_kg_da=12)
+        Norm.objects.create(user=self.user, year=2027, crop=self.crop, date=date(2027, 1, 15), product=get_product("tohum", InputItem.Kind.SEED), rate_per_da=12)
         other_parcel = Parcel.objects.create(user=self.other_user, cadastral_no="11/1", decare=5)
         Planting.objects.create(parcel=other_parcel, year=2027, crop=self.crop)
-        Norm.objects.create(user=self.other_user, year=2027, crop=self.crop, date=date(2027, 1, 15), item="tohum", rate_kg_da=8)
+        Norm.objects.create(user=self.other_user, year=2027, crop=self.crop, date=date(2027, 1, 15), product=get_product("tohum", InputItem.Kind.SEED), rate_per_da=8)
         self.client.force_login(self.user)
         response = self.client.get(reverse("crops"))
         row = next(c for c in response.context["crops"] if c.pk == self.crop.pk)
@@ -329,9 +344,9 @@ class PlantingFormUXTests(TestCase):
             data={
                 "year": 2027,
                 "crop": "",
-                "item": "tohum",
-                "kind": Norm.Kind.SEED,
-                "rate_kg_da": "12",
+                "date": "2027-03-01",
+                "product": get_product("tohum", InputItem.Kind.SEED).pk,
+                "rate_per_da": "12",
             },
             user=self.user,
         )
@@ -376,8 +391,8 @@ class PlantingFormUXTests(TestCase):
     def test_planting_edit_shows_related_records_and_prefills_new_child(self):
         planting = Planting.objects.create(parcel=self.parcel, year=2027, crop=self.crop)
         application = Application.objects.create(
-            planting=planting, date="2027-05-01", kind=Application.Kind.FERTILIZER,
-            item="DAP",
+            planting=planting, date=date(2027, 5, 1),
+            product=get_product("DAP", InputItem.Kind.FERTILIZER),
         )
         self.client.force_login(self.user)
         edit = self.client.get(reverse("record_edit", args=["planting", planting.pk]))
@@ -471,8 +486,8 @@ class ValidationTests(TestCase):
             year=2027,
             crop=self.crop,
             date=date(2027, 1, 1),
-            item="tohum",
-            rate_kg_da=12,
+            product=get_product("tohum", InputItem.Kind.SEED),
+            rate_per_da=12,
             unit_price=Decimal("-1"),
         )
         self.assertFieldError(norm, "unit_price")
@@ -481,8 +496,7 @@ class ValidationTests(TestCase):
         application = Application(
             planting=self.planting,
             date=date(2027, 3, 1),
-            kind=Application.Kind.FERTILIZER,
-            item="DAP",
+            product=get_product("DAP", InputItem.Kind.FERTILIZER),
         )
         self.assertFieldError(application, "date")
 
@@ -490,8 +504,7 @@ class ValidationTests(TestCase):
         application = Application(
             planting=self.planting,
             date=date(2027, 9, 1),
-            kind=Application.Kind.FERTILIZER,
-            item="DAP",
+            product=get_product("DAP", InputItem.Kind.FERTILIZER),
         )
         self.assertFieldError(application, "date")
 
@@ -577,27 +590,28 @@ class NormDuplicateTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("5550000004", "secret", name="Dördüncü")
         self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.tohum = get_product("tohum", InputItem.Kind.SEED)
         self.norm = Norm.objects.create(
             user=self.user, year=2027, crop=self.crop, date=date(2027, 3, 1),
-            item="tohum", rate_kg_da=12,
+            product=self.tohum, rate_per_da=12,
         )
 
     def test_duplicate_norm_is_rejected_by_form(self):
         form = NormForm(
             data={
                 "year": 2027, "crop": self.crop.pk, "date": "2027-03-01",
-                "item": "tohum", "kind": Norm.Kind.SEED, "rate_kg_da": 15,
+                "product": self.tohum.pk, "rate_per_da": 15,
             },
             user=self.user,
         )
         self.assertFalse(form.is_valid())
-        self.assertIn("item", form.errors)
+        self.assertIn("product", form.errors)
 
     def test_editing_same_norm_is_allowed(self):
         form = NormForm(
             data={
                 "year": 2027, "crop": self.crop.pk, "date": "2027-03-01",
-                "item": "tohum", "kind": Norm.Kind.SEED, "rate_kg_da": 18,
+                "product": self.tohum.pk, "rate_per_da": 18,
             },
             instance=self.norm,
             user=self.user,
@@ -610,7 +624,7 @@ class NormDuplicateTests(TestCase):
             "/data/norm/new/",
             {
                 "year": 2027, "crop": self.crop.pk, "date": "2027-03-01",
-                "item": "tohum", "kind": Norm.Kind.SEED, "rate_kg_da": 15,
+                "product": self.tohum.pk, "rate_per_da": 15,
             },
         )
         self.assertEqual(response.status_code, 200)
@@ -628,7 +642,8 @@ class OrderListTests(TestCase):
         )
         self.norm = Norm.objects.create(
             user=self.user, year=2027, crop=self.crop, date=date(2027, 3, 1),
-            item="tohum", rate_kg_da=Decimal("12.50"), unit_price=Decimal("100.00"),
+            product=get_product("tohum", InputItem.Kind.SEED),
+            rate_per_da=Decimal("12.50"), unit_price=Decimal("100.00"),
         )
 
     def test_order_list_uses_decimal_and_crop_row(self):
@@ -656,8 +671,9 @@ class OrderListTests(TestCase):
         other_parcel = Parcel.objects.create(user=self.other, cadastral_no="41/1", decare=10)
         Planting.objects.create(parcel=other_parcel, year=2027, crop=self.crop)
         Norm.objects.create(user=self.other, year=2027, crop=self.crop,
-                            date=date(2027, 3, 1), item="tohum",
-                            rate_kg_da=Decimal("5"), unit_price=Decimal("10"))
+                            date=date(2027, 3, 1),
+                            product=get_product("tohum", InputItem.Kind.SEED),
+                            rate_per_da=Decimal("5"), unit_price=Decimal("10"))
         self.client.force_login(self.user)
         response = self.client.get(reverse("order_list"), {"year": 2027})
         self.assertEqual(len(response.context["rows"]), 1)
@@ -862,6 +878,7 @@ class AdminPagesTests(TestCase):
             "admin:core_fertilizer_changelist",
             "admin:core_locality_changelist",
             "admin:core_watersource_changelist",
+            "admin:core_inputitem_changelist",
         ):
             response = self.client.get(reverse(name))
             self.assertEqual(response.status_code, 200, name)
@@ -1261,27 +1278,25 @@ class InputDateRulesTests(TestCase):
             harvested_on=date(2027, 8, 20),
         )
 
-    def test_application_requires_date_and_item(self):
+    def test_application_requires_date_and_product(self):
         form = ApplicationForm(
             data={
                 "planting": self.planting.pk,
                 "date": "",
-                "kind": Application.Kind.FERTILIZER,
-                "item": "   ",
+                "product": "",
             },
             user=self.user,
         )
         self.assertFalse(form.is_valid())
         self.assertIn("date", form.errors)
-        self.assertIn("item", form.errors)
+        self.assertIn("product", form.errors)
 
     def test_application_date_must_be_inside_season(self):
         form = ApplicationForm(
             data={
                 "planting": self.planting.pk,
                 "date": "2027-09-01",
-                "kind": Application.Kind.FERTILIZER,
-                "item": "DAP",
+                "product": get_product("DAP", InputItem.Kind.FERTILIZER).pk,
             },
             user=self.user,
         )
@@ -1289,14 +1304,14 @@ class InputDateRulesTests(TestCase):
         self.assertIn("date", form.errors)
 
     def test_norm_requires_date_in_same_year(self):
+        tohum = get_product("tohum", InputItem.Kind.SEED)
         required = NormForm(
             data={
                 "year": 2027,
                 "crop": self.crop.pk,
                 "date": "",
-                "item": "tohum",
-                "kind": Norm.Kind.SEED,
-                "rate_kg_da": "12",
+                "product": tohum.pk,
+                "rate_per_da": "12",
             },
             user=self.user,
         )
@@ -1308,9 +1323,8 @@ class InputDateRulesTests(TestCase):
                 "year": 2027,
                 "crop": self.crop.pk,
                 "date": "2028-01-01",
-                "item": "tohum",
-                "kind": Norm.Kind.SEED,
-                "rate_kg_da": "12",
+                "product": tohum.pk,
+                "rate_per_da": "12",
             },
             user=self.user,
         )
@@ -1318,14 +1332,14 @@ class InputDateRulesTests(TestCase):
         self.assertIn("date", mismatch.errors)
 
     def test_norm_form_saves_date(self):
+        tohum = get_product("tohum", InputItem.Kind.SEED)
         form = NormForm(
             data={
                 "year": 2027,
                 "crop": self.crop.pk,
                 "date": "2027-05-01",
-                "item": " tohum ",
-                "kind": Norm.Kind.SEED,
-                "rate_kg_da": "12",
+                "product": tohum.pk,
+                "rate_per_da": "12",
                 "unit_price": "100",
             },
             user=self.user,
@@ -1335,7 +1349,8 @@ class InputDateRulesTests(TestCase):
         obj.user = self.user
         obj.save()
         self.assertEqual(obj.date, date(2027, 5, 1))
-        self.assertEqual(obj.item, "tohum")
+        self.assertEqual(obj.product, tohum)
+        self.assertEqual(obj.unit, "kg")
 
 
 class PlantingDeletionGuardTests(TestCase):
@@ -1347,8 +1362,7 @@ class PlantingDeletionGuardTests(TestCase):
         self.application = Application.objects.create(
             planting=self.planting,
             date=date(2027, 5, 1),
-            kind=Application.Kind.FERTILIZER,
-            item="DAP",
+            product=get_product("DAP", InputItem.Kind.FERTILIZER),
         )
 
     def test_planting_with_children_cannot_be_deleted(self):
@@ -1418,10 +1432,10 @@ class ApiRecordsTests(TestCase):
         Application.objects.create(
             planting=self.planting,
             date=date(2027, 5, 1),
-            kind=Application.Kind.FERTILIZER,
-            item="DAP",
-            rate_kg_da=Decimal("2"),
-            quantity_kg=Decimal("20"),
+            product=get_product("DAP", InputItem.Kind.FERTILIZER),
+            rate_per_da=Decimal("2"),
+            quantity=Decimal("20"),
+            unit="kg",
         )
         Harvest.objects.create(
             planting=self.planting,
@@ -1448,8 +1462,7 @@ class ApiRecordsTests(TestCase):
         Application.objects.create(
             planting=cancelled,
             date=date(2028, 5, 1),
-            kind=Application.Kind.FERTILIZER,
-            item="gizli",
+            product=get_product("gizli", InputItem.Kind.FERTILIZER),
         )
 
     def test_api_filters_cancelled_and_returns_numeric_types(self):
@@ -1467,8 +1480,9 @@ class ApiRecordsTests(TestCase):
         self.assertIsInstance(planting_row["year"], int)
         self.assertIsInstance(planting_row["decare"], float)
         self.assertEqual(planting_row["decare"], 10.0)
-        self.assertIsInstance(app_row["rate_kg_da"], float)
-        self.assertIsInstance(app_row["quantity_kg"], float)
+        self.assertIsInstance(app_row["rate_per_da"], float)
+        self.assertIsInstance(app_row["quantity"], float)
+        self.assertEqual(app_row["unit"], "kg")
         self.assertIsNone(app_row["amount_try"])
         self.assertIsInstance(harvest_row["total_kg"], float)
         self.assertIsInstance(harvest_row["moisture_pct"], float)
@@ -1495,3 +1509,149 @@ class ApiRecordsTests(TestCase):
         response = self.client.get(reverse("record_list", args=["norm"]))
         columns = [c["label"] for c in response.context["columns"]]
         self.assertIn("Tarih", columns)
+
+
+class InputCatalogueTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("5550000110", "secret", name="YüzOn")
+        self.parcel = Parcel.objects.create(user=self.user, cadastral_no="110/1", decare=Decimal("10.00"))
+        self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.planting = Planting.objects.create(
+            parcel=self.parcel,
+            year=2027,
+            crop=self.crop,
+            planted_on=date(2027, 4, 1),
+            harvested_on=date(2027, 8, 20),
+        )
+
+    def test_default_products_seeded_with_kind_and_unit(self):
+        expected = {
+            "tohum": ("seed", "kg"),
+            "DAP": ("fertilizer", "kg"),
+            "Çapa": ("labor", "da"),
+            "Sulama": ("irrigation", "m3"),
+            "İlaç": ("pesticide", "lt"),
+        }
+        for name, (kind, unit) in expected.items():
+            product = InputItem.objects.get(name__iexact=name)
+            self.assertEqual(product.kind, kind)
+            self.assertEqual(product.default_unit, unit)
+
+    def test_input_item_names_are_case_insensitively_unique(self):
+        InputItem.objects.create(name="Test Input", kind=InputItem.Kind.OTHER)
+        with self.assertRaises(ValidationError):
+            InputItem(name="test input", kind=InputItem.Kind.OTHER).full_clean()
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                InputItem.objects.create(name="TEST INPUT", kind=InputItem.Kind.OTHER)
+
+    def test_legacy_norm_and_application_text_fields_are_removed(self):
+        for model, fields in (
+            (Norm, ("item", "kind", "rate_kg_da")),
+            (Application, ("item", "kind", "rate_kg_da", "quantity_kg")),
+        ):
+            for field in fields:
+                with self.assertRaises(FieldDoesNotExist):
+                    model._meta.get_field(field)
+
+    def test_forms_use_product_and_apply_default_units(self):
+        tohum = get_product("tohum", InputItem.Kind.SEED)
+        form = NormForm(
+            data={
+                "year": 2027,
+                "crop": self.crop.pk,
+                "date": "2027-03-01",
+                "product": tohum.pk,
+                "rate_per_da": "12",
+                "unit": "",
+                "unit_price": "100",
+            },
+            user=self.user,
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        norm = form.save(commit=False)
+        norm.user = self.user
+        norm.save()
+        self.assertEqual(norm.product, tohum)
+        self.assertEqual(norm.unit, "kg")
+
+        spray = get_product("Test İlacı", InputItem.Kind.PESTICIDE, "lt")
+        app_form = ApplicationForm(
+            data={
+                "planting": self.planting.pk,
+                "date": "2027-05-01",
+                "product": spray.pk,
+                "rate_per_da": "0.5",
+                "quantity": "5",
+                "unit": "",
+            },
+            user=self.user,
+        )
+        self.assertTrue(app_form.is_valid(), app_form.errors)
+        application = app_form.save()
+        self.assertEqual(application.product, spray)
+        self.assertEqual(application.quantity, Decimal("5.00"))
+        self.assertEqual(application.unit, "lt")
+
+    def test_forms_allow_explicit_unit_override(self):
+        capa = get_product("Çapa", InputItem.Kind.LABOR, "da")
+        form = ApplicationForm(
+            data={
+                "planting": self.planting.pk,
+                "date": "2027-05-02",
+                "product": capa.pk,
+                "rate_per_da": "1",
+                "quantity": "10",
+                "unit": "saat",
+            },
+            user=self.user,
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.save().unit, "saat")
+
+    def test_used_input_item_cannot_be_deleted(self):
+        spray = get_product("Test İlacı", InputItem.Kind.PESTICIDE, "lt")
+        Norm.objects.create(
+            user=self.user,
+            year=2027,
+            crop=self.crop,
+            date=date(2027, 3, 1),
+            product=spray,
+            rate_per_da=Decimal("0.5"),
+        )
+        with self.assertRaises(ProtectedError):
+            spray.delete()
+
+    def test_order_list_uses_product_units_for_labor_and_pesticide(self):
+        capa = get_product("Çapa", InputItem.Kind.LABOR, "da")
+        spray = get_product("Test İlacı", InputItem.Kind.PESTICIDE, "lt")
+        Norm.objects.create(
+            user=self.user,
+            year=2027,
+            crop=self.crop,
+            date=date(2027, 3, 1),
+            product=capa,
+            rate_per_da=Decimal("1"),
+            unit="da",
+            unit_price=Decimal("100.00"),
+        )
+        Norm.objects.create(
+            user=self.user,
+            year=2027,
+            crop=self.crop,
+            date=date(2027, 5, 1),
+            product=spray,
+            rate_per_da=Decimal("0.5"),
+            unit="lt",
+            unit_price=Decimal("200.00"),
+        )
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("order_list"), {"year": 2027})
+        rows = {row["item"]: row for row in response.context["rows"]}
+        self.assertEqual(rows["Çapa"]["unit"], "da")
+        self.assertEqual(rows["Çapa"]["quantity"], Decimal("10.0"))
+        self.assertEqual(rows["Çapa"]["amount"], Decimal("1000.00"))
+        self.assertEqual(rows["Test İlacı"]["unit"], "lt")
+        self.assertEqual(rows["Test İlacı"]["quantity"], Decimal("5.0"))
+        self.assertEqual(rows["Test İlacı"]["amount"], Decimal("1000.00"))
+        self.assertEqual(response.context["total_amount"], Decimal("2000.00"))

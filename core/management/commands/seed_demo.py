@@ -11,7 +11,8 @@ from django.db import transaction
 
 from core.models import (
     Application, Aspect, Block, Cost, Crop, DailyClimate, Document, Fertilizer,
-    Harvest, Locality, Measurement, Norm, Parcel, Planting, User, WaterSource,
+    Harvest, InputItem, Locality, Measurement, Norm, Parcel, Planting, User,
+    WaterSource,
 )
 
 DEFAULT_YEAR = 2026
@@ -292,6 +293,17 @@ class Command(BaseCommand):
         Locality.objects.filter(user=user).delete()
         WaterSource.objects.filter(user=user).delete()
 
+    def _product(self, name, kind, unit=None):
+        clean_name = " ".join((name or "").split())
+        product = InputItem.objects.filter(name__iexact=clean_name).first()
+        if product is None:
+            product = InputItem.objects.create(
+                name=clean_name,
+                kind=kind,
+                default_unit=unit or InputItem.default_unit_for_kind(kind),
+            )
+        return product
+
     def _build_user_data(self, user, data, year):
         aspect, _ = Aspect.objects.get_or_create(name=data["aspect"])
         locality_field, _ = Locality.objects.get_or_create(user=user, name=data["locality_field"])
@@ -353,17 +365,20 @@ class Command(BaseCommand):
             )
 
             for norm_row in crop_data["norms"]:
-                quantity = q2(decares * dec(norm_row["rate"]))
+                target_quantity = q2(decares * dec(norm_row["rate"]))
                 unit_price = dec(norm_row["price"])
-                amount = q2(quantity * unit_price)
+                amount = q2(target_quantity * unit_price)
+                product = self._product(
+                    norm_row["item"], norm_row["kind"], norm_row.get("unit")
+                )
                 Norm.objects.create(
                     user=user,
                     year=year,
                     crop=crop,
                     date=date(year, *norm_row["date"]),
-                    item=norm_row["item"],
-                    kind=norm_row["kind"],
-                    rate_kg_da=dec(norm_row["rate"]),
+                    product=product,
+                    rate_per_da=dec(norm_row["rate"]),
+                    unit=norm_row.get("unit") or product.default_unit,
                     unit_price=unit_price,
                     note="Demo normu",
                 )
@@ -372,21 +387,22 @@ class Command(BaseCommand):
                     date=date(year, *norm_row["date"]),
                     item=norm_row["item"],
                     unit=norm_row["unit"],
-                    quantity=quantity,
+                    quantity=target_quantity,
                     unit_price=unit_price,
                     amount_try=amount,
                     note="Demo maliyet",
                 )
 
             for app_row in crop_data["applications"]:
-                quantity = q2(decares * dec(app_row["rate"]))
+                applied_quantity = q2(decares * dec(app_row["rate"]))
+                product = self._product(app_row["item"], app_row["kind"])
                 Application.objects.create(
                     planting=planting,
                     date=date(year, *app_row["date"]),
-                    kind=app_row["kind"],
-                    item=app_row["item"],
-                    rate_kg_da=dec(app_row["rate"]),
-                    quantity_kg=quantity,
+                    product=product,
+                    rate_per_da=dec(app_row["rate"]),
+                    quantity=applied_quantity,
+                    unit=product.default_unit,
                     note="Demo uygulaması",
                 )
 

@@ -3,9 +3,9 @@ from django.db import transaction
 from django.utils import timezone
 
 from .models import (
-    Application, Aspect, Block, Cost, Crop, Fertilizer, Harvest, Locality, Norm,
-    Parcel, Planting, WaterSource, normalize_crop_name, normalize_lookup_name,
-    normalize_phone,
+    Application, Aspect, Block, Cost, Crop, Fertilizer, Harvest, InputItem,
+    Locality, Norm, Parcel, Planting, WaterSource, normalize_crop_name,
+    normalize_lookup_name, normalize_phone,
 )
 
 
@@ -303,7 +303,17 @@ class PlantingForm(CropChoiceMixin, DaisyFormMixin, forms.ModelForm):
 class NormForm(CropChoiceMixin, DaisyFormMixin, forms.ModelForm):
     class Meta:
         model = Norm
-        fields = ["year", "crop", "date", "item", "kind", "rate_kg_da", "unit_price", "note"]
+        fields = ["year", "crop", "date", "product", "rate_per_da", "unit", "unit_price", "note"]
+        labels = {
+            "year": "Yıl",
+            "crop": "Ürün",
+            "date": "Tarih",
+            "product": "Girdi",
+            "rate_per_da": "Miktar / dönüm",
+            "unit": "Birim",
+            "unit_price": "Birim fiyat (TL)",
+            "note": "Not",
+        }
         widgets = {
             "date": forms.DateInput(attrs={"type": "date"}),
             "note": forms.Textarea(attrs={"rows": 2}),
@@ -316,21 +326,28 @@ class NormForm(CropChoiceMixin, DaisyFormMixin, forms.ModelForm):
             self.fields["date"].initial = timezone.localdate()
         self.fields["year"].help_text = "Normun geçerli olduğu sezon."
         self.fields["date"].help_text = "Normun uygulanacağı tarih; yıl ile aynı olmalı."
+        self.fields["product"].queryset = InputItem.objects.all()
+        self.fields["product"].empty_label = "Girdi seçin"
+        self.fields["unit"].required = False
+        self.fields["unit"].empty_label = "Girdinin varsayılan birimi"
 
     def clean(self):
         cleaned_data = super().clean()
+        product = cleaned_data.get("product")
+        if product is not None and not cleaned_data.get("unit"):
+            cleaned_data["unit"] = product.default_unit
         year = cleaned_data.get("year")
         crop = cleaned_data.get("crop")
-        item = " ".join((cleaned_data.get("item") or "").split())
-        cleaned_data["item"] = item
-        if self.user is not None and year and crop and crop.pk and item:
+        if self.user is not None and year and crop and crop.pk and product:
             qs = Norm.objects.filter(
-                user=self.user, year=year, crop=crop, item__iexact=item
+                user=self.user, year=year, crop=crop, product=product
             )
             if self.instance and self.instance.pk:
                 qs = qs.exclude(pk=self.instance.pk)
             if qs.exists():
-                raise forms.ValidationError({"item": "Bu yıl ürün ve kalem için norm zaten kayıtlı."})
+                raise forms.ValidationError(
+                    {"product": "Bu yıl ürün ve girdi için norm zaten kayıtlı."}
+                )
         return cleaned_data
 
 
@@ -347,7 +364,16 @@ def _setup_planting_field(form, user):
 class ApplicationForm(DaisyFormMixin, forms.ModelForm):
     class Meta:
         model = Application
-        fields = ["planting", "date", "kind", "item", "rate_kg_da", "quantity_kg", "note"]
+        fields = ["planting", "date", "product", "rate_per_da", "quantity", "unit", "note"]
+        labels = {
+            "planting": "Ekim",
+            "date": "Tarih",
+            "product": "Girdi",
+            "rate_per_da": "Doz / dönüm",
+            "quantity": "Miktar",
+            "unit": "Birim",
+            "note": "Not",
+        }
         widgets = {
             "date": forms.DateInput(attrs={"type": "date"}),
             "note": forms.Textarea(attrs={"rows": 2}),
@@ -356,6 +382,17 @@ class ApplicationForm(DaisyFormMixin, forms.ModelForm):
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         _setup_planting_field(self, user)
+        self.fields["product"].queryset = InputItem.objects.all()
+        self.fields["product"].empty_label = "Girdi seçin"
+        self.fields["unit"].required = False
+        self.fields["unit"].empty_label = "Girdinin varsayılan birimi"
+
+    def clean(self):
+        cleaned_data = super().clean()
+        product = cleaned_data.get("product")
+        if product is not None and not cleaned_data.get("unit"):
+            cleaned_data["unit"] = product.default_unit
+        return cleaned_data
 
 
 class HarvestForm(DaisyFormMixin, forms.ModelForm):
