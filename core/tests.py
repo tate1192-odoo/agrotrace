@@ -1,8 +1,16 @@
+import re
+import shutil
+import tempfile
 from datetime import date
 from decimal import Decimal
+from io import StringIO
+from pathlib import Path
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.cache import cache
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.contrib.auth.forms import ReadOnlyPasswordHashWidget
 from django.db.models import ProtectedError
 from django.test import TestCase
@@ -13,7 +21,7 @@ from . import climate
 from .forms import ApplicationForm, CostForm, NormForm, ParcelForm, PlantingForm
 from .admin import AgroUserChangeForm, AgroUserCreationForm
 from .models import (
-    Application, Aspect, Block, Crop, DailyClimate, Document, Fertilizer,
+    Application, Aspect, Block, Cost, Crop, DailyClimate, Document, Fertilizer,
     Harvest, Locality, Measurement, Norm, Parcel, Planting, User, WaterSource,
 )
 
@@ -834,3 +842,288 @@ class AdminPagesTests(TestCase):
         self.client.force_login(self.admin_user)
         response = self.client.get(reverse("admin:core_planting_changelist"))
         self.assertEqual(response.status_code, 200)
+
+
+class SeedDemoTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.output = StringIO()
+        call_command("seed_demo", year=2026, stdout=cls.output)
+        cls.admin = User.objects.get(phone="5550000000")
+        cls.standard = User.objects.get(phone="5550000001")
+
+    def _counts(self):
+        return {
+            "users": User.objects.count(),
+            "parcels": Parcel.objects.count(),
+            "plantings": Planting.objects.count(),
+            "norms": Norm.objects.count(),
+            "applications": Application.objects.count(),
+            "harvests": Harvest.objects.count(),
+            "costs": Cost.objects.count(),
+        }
+
+    def test_creates_admin_and_standard_users(self):
+        self.assertTrue(self.admin.is_staff)
+        self.assertTrue(self.admin.is_superuser)
+        self.assertFalse(self.standard.is_staff)
+        self.assertFalse(self.standard.is_superuser)
+        self.assertEqual(self.admin.name, "Demo Yönetici")
+        self.assertEqual(self.standard.name, "Demo Kullanıcı")
+
+    def test_both_users_have_complete_isolated_farms(self):
+        for user in (self.admin, self.standard):
+            parcels = Parcel.objects.filter(user=user)
+            self.assertEqual(parcels.count(), 3)
+            self.assertEqual(parcels.filter(kind=Parcel.Kind.FIELD).count(), 2)
+            self.assertEqual(parcels.filter(kind=Parcel.Kind.MEADOW).count(), 1)
+            self.assertTrue(Block.objects.filter(user=user).exists())
+            self.assertTrue(Locality.objects.filter(user=user).exists())
+            self.assertTrue(WaterSource.objects.filter(user=user).exists())
+            plantings = Planting.objects.filter(parcel__user=user)
+            self.assertEqual(plantings.count(), 2)
+            self.assertTrue(all(p.status == Planting.Status.HARVESTED for p in plantings))
+            self.assertEqual(Norm.objects.filter(user=user, year=2026).count(), 7)
+            self.assertEqual(Application.objects.filter(planting__parcel__user=user).count(), 5)
+            self.assertEqual(Harvest.objects.filter(planting__parcel__user=user).count(), 2)
+            self.assertEqual(Cost.objects.filter(planting__parcel__user=user).count(), 7)
+
+        self.assertFalse(
+            Parcel.objects.filter(user=self.admin).filter(pk__in=Parcel.objects.filter(user=self.standard)).exists()
+        )
+        self.assertFalse(
+            Norm.objects.filter(user=self.admin).filter(
+                year=2026, crop__name__in=["mercimek", "arpa"]
+            ).exists()
+        )
+        self.assertFalse(
+            Norm.objects.filter(user=self.standard).filter(
+                year=2026, crop__name__in=["nohut", "buğday"]
+            ).exists()
+        )
+        self.assertTrue(DailyClimate.objects.filter(station="merkez").exists())
+
+    def test_demo_order_list_totals(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("order_list"), {"year": 2026})
+        self.assertEqual(response.context["total_amount"], Decimal("85000.00"))
+        self.assertNotContains(response, "mercimek")
+
+        self.client.force_login(self.standard)
+        response = self.client.get(reverse("order_list"), {"year": 2026})
+        self.assertEqual(response.context["total_amount"], Decimal("52240.00"))
+        self.assertNotContains(response, "nohut")
+
+    def test_admin_access_for_both_demo_users(self):
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(reverse("admin:index")).status_code, 200)
+        self.client.force_login(self.standard)
+        response = self.client.get(reverse("admin:index"))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/admin/login/", response["Location"])
+
+    def test_printed_passwords_allow_login_for_both_users(self):
+        output = self.output.getvalue()
+        for phone in ("5550000000", "5550000001"):
+            match = re.search(rf"{phone}\).*?şifre: (\S+)", output)
+            self.assertIsNotNone(match, output)
+            self.assertTrue(self.client.login(phone=phone, password=match.group(1)))
+
+    def test_seed_demo_is_idempotent_and_preserves_passwords(self):
+        before = self._counts()
+        admin_hash = User.objects.get(phone="5550000000").password
+        standard_hash = User.objects.get(phone="5550000001").password
+        out = StringIO()
+        call_command("seed_demo", year=2026, stdout=out)
+        self.assertEqual(self._counts(), before)
+        self.assertEqual(User.objects.get(phone="5550000000").password, admin_hash)
+        self.assertEqual(User.objects.get(phone="5550000001").password, standard_hash)
+        self.assertIn("şifre değiştirilmedi", out.getvalue())
+
+    def test_reset_password_resets_both_users(self):
+        hashes = {
+            phone: User.objects.get(phone=phone).password
+            for phone in ("5550000000", "5550000001")
+        }
+        out = StringIO()
+        call_command("seed_demo", year=2026, reset_password=True, stdout=out)
+        output = out.getvalue()
+        for phone, old_hash in hashes.items():
+            user = User.objects.get(phone=phone)
+            self.assertNotEqual(user.password, old_hash)
+            match = re.search(rf"{phone}\).*?şifre: (\S+)", output)
+            self.assertIsNotNone(match, output)
+            self.assertTrue(user.check_password(match.group(1)))
+
+    def test_seed_demo_custom_year(self):
+        call_command("seed_demo", year=2027, stdout=StringIO())
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("order_list"), {"year": 2027})
+        self.assertEqual(response.context["total_amount"], Decimal("85000.00"))
+        self.assertFalse(Planting.objects.filter(parcel__user=self.admin, year=2026).exists())
+
+
+class SeedClimateTests(TestCase):
+    def setUp(self):
+        self.sample_dir = Path(settings.BASE_DIR) / "sample"
+
+    def test_sample_daily_load_is_non_destructive_and_idempotent(self):
+        DailyClimate.objects.create(station="merkez", date=date(2020, 1, 1), rain_mm=1)
+        DailyClimate.objects.create(station="karakuyu", date=date(2020, 1, 1), rain_mm=2)
+        call_command(
+            "seed_climate",
+            data_dir=str(self.sample_dir),
+            stations="merkez",
+            daily_only=True,
+            stdout=StringIO(),
+        )
+        self.assertTrue(DailyClimate.objects.filter(station="merkez", date=date(2020, 1, 1)).exists())
+        self.assertTrue(DailyClimate.objects.filter(station="karakuyu", date=date(2020, 1, 1)).exists())
+        self.assertTrue(DailyClimate.objects.filter(station="merkez", date=date(2026, 7, 20)).exists())
+        count = DailyClimate.objects.filter(station="merkez").count()
+        self.assertEqual(count, 305)
+        call_command(
+            "seed_climate",
+            data_dir=str(self.sample_dir),
+            stations="merkez",
+            daily_only=True,
+            stdout=StringIO(),
+        )
+        self.assertEqual(DailyClimate.objects.filter(station="merkez").count(), count)
+
+    def test_replace_removes_only_selected_station_rows(self):
+        DailyClimate.objects.create(station="merkez", date=date(2020, 1, 1), rain_mm=1)
+        DailyClimate.objects.create(station="karakuyu", date=date(2020, 1, 1), rain_mm=2)
+        call_command(
+            "seed_climate",
+            data_dir=str(self.sample_dir),
+            stations="merkez",
+            daily_only=True,
+            replace=True,
+            stdout=StringIO(),
+        )
+        self.assertFalse(DailyClimate.objects.filter(station="merkez", date=date(2020, 1, 1)).exists())
+        self.assertTrue(DailyClimate.objects.filter(station="karakuyu", date=date(2020, 1, 1)).exists())
+        self.assertEqual(DailyClimate.objects.filter(station="merkez").count(), 304)
+
+    def test_missing_data_or_station_file_raises(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(CommandError):
+                call_command(
+                    "seed_climate",
+                    data_dir=tmp,
+                    stations="merkez",
+                    daily_only=True,
+                    stdout=StringIO(),
+                )
+        with self.assertRaises(CommandError):
+            call_command("seed_climate", stations="bilinmeyen", stdout=StringIO())
+
+    def test_can_load_arbitrary_station_from_data_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copy(
+                self.sample_dir / "era5-gunluk-merkez-2025-2026.csv",
+                Path(tmp) / "era5-gunluk-pazarsu-2025-2026.csv",
+            )
+            call_command(
+                "seed_climate",
+                data_dir=tmp,
+                stations="pazarsu",
+                daily_only=True,
+                stdout=StringIO(),
+            )
+            self.assertEqual(DailyClimate.objects.filter(station="pazarsu").count(), 304)
+            self.assertFalse(DailyClimate.objects.filter(station="merkez").exists())
+
+
+class SeedParcelsTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("5550000009", "secret", name="Dokuzuncu")
+        self.sample_dir = Path(settings.BASE_DIR) / "sample"
+
+    def test_sample_load_maps_aspects_and_kinds(self):
+        call_command(
+            "seed_parcels",
+            data_dir=str(self.sample_dir),
+            phone=self.user.phone,
+            stdout=StringIO(),
+        )
+        parcels = Parcel.objects.filter(user=self.user)
+        self.assertEqual(parcels.count(), 4)
+        self.assertEqual(parcels.filter(kind=Parcel.Kind.MEADOW).count(), 1)
+        p1 = parcels.get(cadastral_no="100/1")
+        self.assertEqual(p1.decare, Decimal("25.00"))
+        self.assertEqual(p1.aspect.name, "Güney")
+        self.assertEqual(p1.water.name, "Örnek Dere")
+        self.assertEqual(p1.block.name, "Örnek Tarla")
+        p2 = parcels.get(cadastral_no="100/2")
+        self.assertIsNone(p2.water)
+        self.assertEqual(p2.aspect.name, "Doğu")
+        p3 = parcels.get(cadastral_no="100/3")
+        self.assertEqual(p3.aspect.name, "Kuzeybatı")
+        meadow = parcels.get(cadastral_no="101/1")
+        self.assertEqual(meadow.kind, Parcel.Kind.MEADOW)
+        self.assertEqual(meadow.aspect.name, "Batı")
+
+    def test_existing_parcels_skipped_unless_overwrite(self):
+        call_command(
+            "seed_parcels",
+            data_dir=str(self.sample_dir),
+            phone=self.user.phone,
+            stdout=StringIO(),
+        )
+        p1 = Parcel.objects.get(user=self.user, cadastral_no="100/1")
+        p1.decare = Decimal("99.00")
+        p1.save()
+        out = StringIO()
+        call_command(
+            "seed_parcels",
+            data_dir=str(self.sample_dir),
+            phone=self.user.phone,
+            stdout=out,
+        )
+        self.assertIn("0 yeni, 0 güncellendi, 4 atlandı", out.getvalue())
+        p1.refresh_from_db()
+        self.assertEqual(p1.decare, Decimal("99.00"))
+        out = StringIO()
+        call_command(
+            "seed_parcels",
+            data_dir=str(self.sample_dir),
+            phone=self.user.phone,
+            overwrite=True,
+            stdout=out,
+        )
+        self.assertIn("0 yeni, 4 güncellendi, 0 atlandı", out.getvalue())
+        p1.refresh_from_db()
+        self.assertEqual(p1.decare, Decimal("25.00"))
+
+    def test_invalid_row_aborts_without_partial_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in (
+                "parsel-egim-baki-dem.csv",
+                "parsel-su-mesafesi.csv",
+                "parsel-kalibre-iklim.csv",
+            ):
+                shutil.copy(self.sample_dir / name, Path(tmp) / name)
+            path = Path(tmp) / "parsel-egim-baki-dem.csv"
+            text = path.read_text(encoding="utf-8-sig")
+            lines = text.splitlines()
+            lines[2] = lines[2].replace("100/2", "")
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            with self.assertRaises(CommandError):
+                call_command(
+                    "seed_parcels",
+                    data_dir=tmp,
+                    phone=self.user.phone,
+                    stdout=StringIO(),
+                )
+        self.assertFalse(Parcel.objects.filter(user=self.user).exists())
+
+    def test_unknown_phone_raises(self):
+        with self.assertRaises(CommandError):
+            call_command(
+                "seed_parcels",
+                data_dir=str(self.sample_dir),
+                phone="5559999999",
+                stdout=StringIO(),
+            )

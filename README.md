@@ -12,7 +12,7 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python manage.py runserver 127.0.0.1:8000
 ```
 
-Giriş: `seed_demo` yeni demo kullanıcısı oluşturduğunda rastgele bir parola üretip çıktıda gösterir. Mevcut kullanıcının parolası tekrar çalıştırmada değiştirilmez; yeni parola üretmek için `seed_demo --reset-password` kullanılır. Demo kullanıcı süper kullanıcıdır (`/admin/` dahil). DB `agrotrace` (PostgreSQL, peer auth, `.env`).
+Giriş: `seed_demo` iki demo kullanıcı oluşturur: yönetici `555 000 00 00` (süper kullanıcı, `/admin/` dahil) ve standart kullanıcı `555 000 00 01`. İlk oluşturmada her ikisi için rastgele parola üretilip çıktıda yazılır; mevcut kullanıcıların parolası tekrar çalıştırmada korunur, `seed_demo --reset-password` ile ikisi de yenilenir. `--year` (varsayılan `2026`) demo sezonunu belirler; kullanıcıların eski demo verileri her çalıştırmada temizlenip iki ayrı çiftlik yeniden kurulur. DB `agrotrace` (PostgreSQL, peer auth, `.env`).
 
 `DEBUG` varsayılanı `0`'dır; yerel geliştirmede `.env` içinde `DEBUG=1` gerekir. `DEBUG=0` iken `SECRET_KEY` boşsa uygulama açılmaz. Reverse proxy arkasında `BEHIND_PROXY=1`, HTTPS için `COOKIE_SECURE=1` ve `CSRF_TRUSTED_ORIGINS` `.env`'den verilir.
 
@@ -26,10 +26,14 @@ Giriş: `seed_demo` yeni demo kullanıcısı oluşturduğunda rastgele bir parol
 ## Komutlar
 
 ```bash
-.venv/bin/python manage.py seed_demo      # kullanıcı, demo parseller, sezon/norm
-.venv/bin/python manage.py seed_parcels   # parselleri CSV'den yükle (--data-dir sample)
-.venv/bin/python manage.py seed_climate   # ERA5 günlük + saatlik (--daily-only)
+.venv/bin/python manage.py seed_demo [--year 2026] [--reset-password]  # 2 demo kullanıcı + izole çiftlikler + iklim
+.venv/bin/python manage.py seed_parcels [--data-dir sample] [--phone 5550000000] [--overwrite]
+.venv/bin/python manage.py seed_climate [--data-dir veri] [--stations merkez,...] [--daily-only] [--replace]
 ```
+
+- `seed_parcels` varsayılan olarak var olan parselleri atlar; güncellemek için `--overwrite` gerekir. Satırlar önce doğrulanır, hata olursa hiçbir kayıt yazılmaz; bakı yönü kısaltmaları (`G, D, KB...`) ortak `Aspect` kataloğuna eşlenir.
+- `seed_climate` varsayılan olarak mevcut kayıtları silmeden günceller (upsert); `--replace` yalnızca seçili istasyonun eski satırlarını temizler. Örnek veri: `--data-dir sample --stations merkez --daily-only`.
+- `seed_demo`, seçili sezon için merkez iklim penceresi yoksa `sample/era5-gunluk-merkez-2025-2026.csv` dosyasını yükler.
 
 ## Kod düzeni
 
@@ -54,8 +58,10 @@ URL'ler: `/`, `/login/`, `/logout/`, `/parcels/`, `/parcels/new/`, `/parcels/<id
 
 ## Veri
 
-- Demo kullanıcı: 2 parsel (900/1, 900/2), 2027 nohut ekimi, 3 norm → sipariş listesi 81.250 TL
-- İklim: 4 istasyon × 13.057 gün (1991–2026), 2 istasyon × 94.224 saat toprak (2016–2026)
+- Demo yönetici (`5550000000`): 3 parsel (900/1 ve 900/2 tarla 20'şer dönüm, 900/3 çayır 10 dönüm), 2026'da tamamlanmış nohut + buğday sezonu; norm, uygulama, hasat ve maliyet kayıtları → sipariş listesi **85.000,00 TL**
+- Demo standart kullanıcı (`5550000001`): 3 parsel (910/1 24 dönüm, 910/2 16 dönüm, 910/3 çayır 8 dönüm), 2026'da tamamlanmış mercimek + arpa sezonu; kendi blok/mevki/su kaynağı ve kayıtları → sipariş listesi **52.240,00 TL**
+- İki kullanıcının parselleri, normları ve kayıtları birbirinden izoledir; ortak ürün/gübre/bakı katalogları paylaşılır
+- İklim: `veri/` varsa 4 istasyon × 13.057 gün (1991–2026), 2 istasyon × 94.224 saat toprak (2016–2026); yoksa `sample/era5-gunluk-merkez-2025-2026.csv` (304 gün, 1 Eki 2025 – 31 Tem 2026) demo için yüklenir
 
 ## Tanımlar (kataloglar)
 
