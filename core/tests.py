@@ -1744,8 +1744,11 @@ class Phase5UITests(TestCase):
         self.assertContains(response, 'id="mobile-menu"')
         self.assertContains(response, 'aria-label="Mobil menü"')
         self.assertContains(response, 'id="theme-toggle"')
-        self.assertContains(response, 'aria-label="Açık temaya geç"')
-        self.assertContains(response, 'data-theme="dark"')
+        self.assertContains(response, 'aria-label="Koyu temaya geç"')
+        self.assertContains(response, 'data-theme="light"')
+        self.assertContains(response, 'class="app-sidebar hidden lg:flex"')
+        self.assertContains(response, 'class="app-topbar"')
+        self.assertGreaterEqual(len(response.context["nav_groups"]), 4)
         self.assertEqual(
             [item["label"] for item in response.context["nav_items"] if item["active"]],
             ["Panel"],
@@ -1763,10 +1766,10 @@ class Phase5UITests(TestCase):
             ["Kayıtlar"],
         )
 
-        self.client.cookies["theme"] = "light"
-        light = self.client.get(reverse("dashboard"))
-        self.assertContains(light, 'data-theme="light"')
-        self.assertContains(light, 'aria-label="Koyu temaya geç"')
+        self.client.cookies["theme"] = "dark"
+        dark = self.client.get(reverse("dashboard"))
+        self.assertContains(dark, 'data-theme="dark"')
+        self.assertContains(dark, 'aria-label="Açık temaya geç"')
 
     def test_forms_expose_accessible_errors_required_markers_and_confirm_dialog(self):
         self.client.force_login(self.staff)
@@ -1800,6 +1803,16 @@ class Phase5UITests(TestCase):
         self.assertEqual(login.status_code, 200)
         self.assertContains(login, 'aria-describedby="id_phone_error"')
         self.assertContains(login, 'id="id_phone_error"')
+
+
+    def test_login_uses_unfold_split_layout_with_photo(self):
+        response = self.client.get(reverse("login"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "login-photo")
+        self.assertContains(response, "core/img/login-bg.jpg")
+        self.assertContains(response, "Tekrar hoş geldiniz")
+        self.assertNotContains(response, "app-sidebar")
+        self.assertNotContains(response, 'class="sr-only"')
 
     def test_dates_money_and_units_are_formatted_consistently(self):
         self.client.force_login(self.user)

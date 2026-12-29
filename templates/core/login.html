@@ -1,27 +1,56 @@
 {% extends "core/base.html" %}
+{% load static %}
 {% block title %}Giriş{% endblock %}
 {% block content %}
-<section class="card bg-base-100 shadow-xl w-full max-w-sm mx-auto mt-10">
-  <div class="card-body gap-3">
-    <h1 class="text-2xl font-bold text-primary">AgroTrace</h1>
-    <p class="text-sm opacity-70">Tarla defteri · sipariş listesi · iklim penceresi</p>
-    {% if error %}<div class="alert alert-error" role="alert"><span>{{ error }}</span></div>{% endif %}
-    <form method="post" action="{% url 'login' %}" novalidate class="space-y-3">
-      {% csrf_token %}
-      <input type="hidden" name="next" value="{{ next }}">
-      <div class="fieldset w-full">
-        <label class="label pb-1 font-medium" for="{{ form.phone.id_for_label }}">Telefon <span class="text-error" aria-hidden="true">*</span><span class="sr-only"> (zorunlu)</span></label>
-        {{ form.phone }}
-        {% if form.phone.errors %}<p id="id_phone_error" class="label pt-1 text-error" role="alert">{{ form.phone.errors|striptags }}</p>{% endif %}
+<div class="flex min-h-screen w-full flex-col lg:flex-row bg-base-100">
+  <div class="flex flex-1 flex-col bg-base-100 relative">
+    <div class="flex items-center justify-between p-5">
+      <div class="flex items-center gap-2.5">
+        <span class="brand-badge" style="width:30px;height:30px" aria-hidden="true">
+          <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21v-8"/><path d="M12 13c0-4 3-7 7-7 0 4-3 7-7 7z"/><path d="M12 13c0-3-2-5-5-5 0 3 2 5 5 5z"/></svg>
+        </span>
+        <span class="text-sm font-semibold">AgroTrace</span>
       </div>
-      <div class="fieldset w-full">
-        <label class="label pb-1 font-medium" for="{{ form.password.id_for_label }}">Şifre <span class="text-error" aria-hidden="true">*</span><span class="sr-only"> (zorunlu)</span></label>
-        {{ form.password }}
-        {% if form.password.errors %}<p id="id_password_error" class="label pt-1 text-error" role="alert">{{ form.password.errors|striptags }}</p>{% endif %}
+      <button type="button" id="theme-toggle" class="icon-btn" aria-label="{% if theme == 'dark' %}Açık temaya geç{% else %}Koyu temaya geç{% endif %}" title="{% if theme == 'dark' %}Açık temaya geç{% else %}Koyu temaya geç{% endif %}">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{% if theme == "dark" %}<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>{% else %}<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>{% endif %}</svg>
+      </button>
+    </div>
+
+    <div class="flex flex-1 items-center justify-center px-6 py-12">
+      <div class="w-full max-w-sm">
+        <div class="mb-8 border-b border-base-300 pb-6">
+          <h1 class="text-base font-semibold">Tekrar hoş geldiniz</h1>
+          <p class="mt-1 text-2xl font-semibold tracking-tight text-primary">AgroTrace</p>
+          <p class="mt-2 text-sm opacity-55">Tarlanızın kaydı, elinizin altında.</p>
+        </div>
+
+        {% if error %}<div class="alert alert-error mb-5" role="alert"><span>{{ error }}</span></div>{% endif %}
+
+        <form method="post" action="{% url 'login' %}" novalidate class="login-form space-y-4">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ next }}">
+          <div>
+            <label for="{{ form.phone.id_for_label }}" class="block text-sm font-semibold mb-1.5">Telefon <span class="text-error" aria-hidden="true">*</span><span class="a11y-only"> (zorunlu)</span></label>
+            {{ form.phone }}
+            {% if form.phone.errors %}<p id="id_phone_error" class="mt-1.5 text-xs text-error" role="alert">{{ form.phone.errors|striptags }}</p>{% endif %}
+          </div>
+          <div>
+            <label for="{{ form.password.id_for_label }}" class="block text-sm font-semibold mb-1.5">Şifre <span class="text-error" aria-hidden="true">*</span><span class="a11y-only"> (zorunlu)</span></label>
+            {{ form.password }}
+            {% if form.password.errors %}<p id="id_password_error" class="mt-1.5 text-xs text-error" role="alert">{{ form.password.errors|striptags }}</p>{% endif %}
+          </div>
+          <button type="submit" class="btn btn-primary w-full h-10 text-sm font-medium mt-2">
+            Giriş yap <span aria-hidden="true">→</span>
+          </button>
+        </form>
+
+        <p class="mt-5 text-xs opacity-55">Telefon numaranızı 0 ile veya +90 ile yazabilirsiniz.</p>
       </div>
-      <button type="submit" class="btn btn-primary w-full">Giriş yap</button>
-    </form>
-    <p class="text-xs opacity-60">Telefon numarasını 0 ile veya +90 ile yazabilirsiniz.</p>
+    </div>
+
+    <div class="px-5 pb-5 text-xs opacity-45">AgroTrace · Ekim, hasat ve maliyet takibi</div>
   </div>
-</section>
+
+  <div class="hidden lg:block flex-1 login-photo" style="background-image: url('{% static 'core/img/login-bg.jpg' %}')" role="img" aria-label="Gün batımında buğday tarlası"></div>
+</div>
 {% endblock %}
