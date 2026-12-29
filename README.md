@@ -12,7 +12,7 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python manage.py runserver 127.0.0.1:8000
 ```
 
-Giriş: `seed_demo` iki demo kullanıcı oluşturur: yönetici `555 000 00 00` (süper kullanıcı, `/admin/` dahil) ve standart kullanıcı `555 000 00 01`. İlk oluşturmada her ikisi için rastgele parola üretilip çıktıda yazılır; mevcut kullanıcıların parolası tekrar çalıştırmada korunur, `seed_demo --reset-password` ile ikisi de yenilenir. `--year` (varsayılan `2026`) demo sezonunu belirler; kullanıcıların eski demo verileri her çalıştırmada temizlenip iki ayrı çiftlik yeniden kurulur. DB `agrotrace` (PostgreSQL, peer auth, `.env`).
+Giriş: `seed_demo` iki demo kullanıcı oluşturur: yönetici `555 000 00 00` (süper kullanıcı, `/admin/` dahil) ve standart kullanıcı `555 000 00 01`. İkisinin şifresi de sabittir: `DEMO_PASSWORD` ortam değişkeni ya da varsayılan `agrotrace2026`. `seed_demo` her çalıştırmada iki kullanıcıyı bu şifreye ayarlar; `--reset-password` geriye dönük uyumluluk için kabul edilir. `--year` (varsayılan `2026`) demo sezonunu belirler; kullanıcıların eski demo verileri her çalıştırmada temizlenip iki ayrı çiftlik yeniden kurulur. DB `agrotrace` (PostgreSQL, peer auth, `.env`).
 
 `DEBUG` varsayılanı `0`'dır; yerel geliştirmede `.env` içinde `DEBUG=1` gerekir. `DEBUG=0` iken `SECRET_KEY` boşsa uygulama açılmaz. Reverse proxy arkasında `BEHIND_PROXY=1`, HTTPS için `COOKIE_SECURE=1` ve `CSRF_TRUSTED_ORIGINS` `.env`'den verilir.
 
@@ -26,7 +26,7 @@ Giriş: `seed_demo` iki demo kullanıcı oluşturur: yönetici `555 000 00 00` (
 ## Komutlar
 
 ```bash
-.venv/bin/python manage.py seed_demo [--year 2026] [--reset-password]  # 2 demo kullanıcı + izole çiftlikler + iklim
+.venv/bin/python manage.py seed_demo [--year 2026]  # 2 demo kullanıcı + izole çiftlikler + iklim
 .venv/bin/python manage.py seed_parcels [--data-dir sample] [--phone 5550000000] [--overwrite]
 .venv/bin/python manage.py seed_climate [--data-dir veri] [--stations merkez,...] [--daily-only] [--replace]
 ```

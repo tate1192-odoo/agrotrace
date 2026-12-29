@@ -1,4 +1,4 @@
-import secrets
+import os
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 from io import StringIO
@@ -16,6 +16,7 @@ from core.models import (
 )
 
 DEFAULT_YEAR = 2026
+DEFAULT_DEMO_PASSWORD = "agrotrace2026"
 
 DEMO_USERS = (
     {
@@ -230,51 +231,41 @@ class Command(BaseCommand):
         parser.add_argument(
             "--reset-password",
             action="store_true",
-            help="İki demo kullanıcı için de yeni şifre üret.",
+            help="Geriye dönük uyumluluk için kabul edilir; şifre her çalıştırmada sabittir.",
         )
 
     def handle(self, *args, **options):
         year = options["year"]
         if not 1900 <= year <= 2200:
             raise CommandError("--year 1900 ile 2200 arasında olmalıdır.")
-        reset = options["reset_password"]
+        password = self._demo_password()
         lines = []
         with transaction.atomic():
             for spec in DEMO_USERS:
-                user = self._ensure_user(spec, reset)
+                user = self._ensure_user(spec, password)
                 self._cleanup_user_data(user)
                 self._build_user_data(user, DEMO_DATASETS[spec["phone"]], year)
-                password = getattr(user, "_demo_password", None)
                 lines.append((spec, password))
 
         self._ensure_climate(year)
         self.stdout.write(self.style.SUCCESS(f"Demo hazır ({year})."))
         for spec, password in lines:
-            note = f"şifre: {password}" if password else "şifre değiştirilmedi"
-            self.stdout.write(f"  {spec['role']} ({spec['phone']}) → {note}")
+            self.stdout.write(f"  {spec['role']} ({spec['phone']}) → şifre: {password}")
 
-    def _ensure_user(self, spec, reset):
+    def _demo_password(self):
+        return os.environ.get("DEMO_PASSWORD", "").strip() or DEFAULT_DEMO_PASSWORD
+
+    def _ensure_user(self, spec, password):
         user = User.objects.filter(phone=spec["phone"]).first()
-        created = user is None
-        if created:
-            user = User(
-                phone=spec["phone"],
-                name=spec["name"],
-                email=spec["email"],
-                is_active=True,
-                is_staff=spec["is_staff"],
-                is_superuser=spec["is_superuser"],
-            )
-        else:
-            user.name = spec["name"]
-            user.email = spec["email"]
-            user.is_active = True
-            user.is_staff = spec["is_staff"]
-            user.is_superuser = spec["is_superuser"]
-        if created or reset:
-            password = secrets.token_urlsafe(16)
+        if user is None:
+            user = User(phone=spec["phone"])
+        user.name = spec["name"]
+        user.email = spec["email"]
+        user.is_active = True
+        user.is_staff = spec["is_staff"]
+        user.is_superuser = spec["is_superuser"]
+        if user.pk is None or not user.check_password(password):
             user.set_password(password)
-            user._demo_password = password
         user.save()
         return user
 

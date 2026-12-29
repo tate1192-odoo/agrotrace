@@ -1,10 +1,11 @@
-import re
+import os
 import shutil
 import tempfile
 from datetime import date
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 from django.conf import settings
 from django.core.exceptions import FieldDoesNotExist, ValidationError
@@ -967,38 +968,50 @@ class SeedDemoTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn("/admin/login/", response["Location"])
 
-    def test_printed_passwords_allow_login_for_both_users(self):
+    def test_fixed_demo_password_allows_login_for_both_users(self):
         output = self.output.getvalue()
+        self.assertEqual(output.count("şifre: agrotrace2026"), 2)
         for phone in ("5550000000", "5550000001"):
-            match = re.search(rf"{phone}\).*?şifre: (\S+)", output)
-            self.assertIsNotNone(match, output)
-            self.assertTrue(self.client.login(phone=phone, password=match.group(1)))
+            user = User.objects.get(phone=phone)
+            self.assertTrue(user.check_password("agrotrace2026"))
+            self.assertTrue(self.client.login(phone=phone, password="agrotrace2026"))
 
-    def test_seed_demo_is_idempotent_and_preserves_passwords(self):
+    def test_demo_password_env_overrides_fixed_password(self):
+        with patch.dict(os.environ, {"DEMO_PASSWORD": "test-parola"}):
+            out = StringIO()
+            call_command("seed_demo", year=2026, stdout=out)
+        self.assertIn("şifre: test-parola", out.getvalue())
+        for phone in ("5550000000", "5550000001"):
+            user = User.objects.get(phone=phone)
+            self.assertTrue(user.check_password("test-parola"))
+            self.assertFalse(user.check_password("agrotrace2026"))
+            self.assertTrue(self.client.login(phone=phone, password="test-parola"))
+
+    def test_seed_demo_is_idempotent_and_restores_fixed_password(self):
+        for phone in ("5550000000", "5550000001"):
+            user = User.objects.get(phone=phone)
+            user.set_password("degistirilmis-parola")
+            user.save(update_fields=["password"])
         before = self._counts()
-        admin_hash = User.objects.get(phone="5550000000").password
-        standard_hash = User.objects.get(phone="5550000001").password
         out = StringIO()
         call_command("seed_demo", year=2026, stdout=out)
         self.assertEqual(self._counts(), before)
-        self.assertEqual(User.objects.get(phone="5550000000").password, admin_hash)
-        self.assertEqual(User.objects.get(phone="5550000001").password, standard_hash)
-        self.assertIn("şifre değiştirilmedi", out.getvalue())
+        for phone in ("5550000000", "5550000001"):
+            user = User.objects.get(phone=phone)
+            self.assertTrue(user.check_password("agrotrace2026"))
+            self.assertFalse(user.check_password("degistirilmis-parola"))
+        self.assertIn("şifre: agrotrace2026", out.getvalue())
 
-    def test_reset_password_resets_both_users(self):
-        hashes = {
-            phone: User.objects.get(phone=phone).password
-            for phone in ("5550000000", "5550000001")
-        }
+    def test_reset_password_flag_is_backward_compatible(self):
+        for phone in ("5550000000", "5550000001"):
+            user = User.objects.get(phone=phone)
+            user.set_password("degistirilmis-parola")
+            user.save(update_fields=["password"])
         out = StringIO()
         call_command("seed_demo", year=2026, reset_password=True, stdout=out)
-        output = out.getvalue()
-        for phone, old_hash in hashes.items():
-            user = User.objects.get(phone=phone)
-            self.assertNotEqual(user.password, old_hash)
-            match = re.search(rf"{phone}\).*?şifre: (\S+)", output)
-            self.assertIsNotNone(match, output)
-            self.assertTrue(user.check_password(match.group(1)))
+        self.assertIn("şifre: agrotrace2026", out.getvalue())
+        for phone in ("5550000000", "5550000001"):
+            self.assertTrue(User.objects.get(phone=phone).check_password("agrotrace2026"))
 
     def test_seed_demo_custom_year(self):
         call_command("seed_demo", year=2027, stdout=StringIO())
