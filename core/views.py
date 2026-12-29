@@ -95,18 +95,12 @@ def _window_station_for(user):
 def dashboard(request):
     parcel_stats = Parcel.objects.filter(user=request.user).aggregate(
         parcels=Count("id"),
-        fields=Count("id", filter=Q(kind=Parcel.Kind.FIELD)),
-        meadows=Count("id", filter=Q(kind=Parcel.Kind.MEADOW)),
-        field_decares=Sum("decare", filter=Q(kind=Parcel.Kind.FIELD)),
-        meadow_decares=Sum("decare", filter=Q(kind=Parcel.Kind.MEADOW)),
+        total_decares=Sum("decare"),
     )
     plantings = Planting.objects.filter(parcel__user=request.user)
     stats = {
         "parcels": parcel_stats["parcels"],
-        "fields": parcel_stats["fields"],
-        "field_decares": round(parcel_stats["field_decares"] or Decimal("0"), 2),
-        "meadow_decares": round(parcel_stats["meadow_decares"] or Decimal("0"), 2),
-        "meadows": parcel_stats["meadows"],
+        "total_decares": round(parcel_stats["total_decares"] or Decimal("0"), 2),
         "plantings": plantings.exclude(status=Planting.Status.CANCELLED).count(),
     }
     window_station = _window_station_for(request.user)
@@ -123,13 +117,8 @@ def dashboard(request):
 @login_required
 def parcels(request):
     qs = Parcel.objects.filter(user=request.user).select_related("block", "locality", "aspect", "water")
-    kind = request.GET.get("kind")
-    if kind in dict(Parcel.Kind.choices):
-        qs = qs.filter(kind=kind)
     return render(request, "core/parcels.html", {
         "parcels": qs,
-        "kind": kind or "",
-        "kinds": Parcel.Kind.choices,
         "total_decares": round(sum(p.decare or 0 for p in qs), 2),
     })
 
@@ -144,7 +133,7 @@ def parcel_form(request, pk=None):
             saved = form.save(commit=False)
             saved.user = request.user
             saved.save()
-            messages.success(request, f"Parsel kaydedildi: {saved.cadastral_no} · {saved.locality or '—'} ({saved.decare or 0} dönüm)")
+            messages.success(request, f"Parsel kaydedildi: {saved.cadastral_no} · {saved.locality or '—'} ({_decare_text(saved.decare)} dekar)")
             return redirect("parcels")
     else:
         form = ParcelForm(instance=parcel, user=request.user)
@@ -319,10 +308,9 @@ RECORD_KINDS = {
             ("Yıl", lambda o: o.year, True, "int"),
             ("Parsel", lambda o: f"{o.parcel.cadastral_no} · {o.parcel.locality}", False, "text"),
             ("Ürün", lambda o: o.crop, False, "text"),
-            ("Gübreler", lambda o: ", ".join(f.name for f in o.fertilizers.all()), False, "text"),
-            ("Dönüm", lambda o: o.parcel.decare, True, "area"),
-            ("Ekim", lambda o: _date(o.planted_on), False, "text"),
-            ("Hasat", lambda o: _date(o.harvested_on), False, "text"),
+            ("Dekar", lambda o: o.parcel.decare, True, "area"),
+            ("Ekim Tarihi", lambda o: _date(o.planted_on), False, "text"),
+            ("Hasat Tarihi", lambda o: _date(o.harvested_on), False, "text"),
             ("Durum", lambda o: o.get_status_display(), False, "text"),
         ],
     },
@@ -339,9 +327,9 @@ RECORD_KINDS = {
             ("Tarih", lambda o: _date(o.date), False, "text"),
             ("Girdi", lambda o: o.product.name, False, "text"),
             ("Tür", lambda o: o.product.get_kind_display(), False, "text"),
-            ("Miktar/dönüm", lambda o: o.rate_per_da, True, "num2"),
+            ("Miktar / Dekar", lambda o: o.rate_per_da, True, "num2"),
             ("Birim", lambda o: _unit(o.unit or o.product.default_unit), False, "text"),
-            ("Fiyat TL", lambda o: o.unit_price, True, "money"),
+            ("Fiyat", lambda o: o.unit_price, True, "money"),
             ("Not", lambda o: o.note, False, "text"),
         ],
     },
@@ -359,7 +347,7 @@ RECORD_KINDS = {
             ("Tarih", lambda o: _date(o.date), False, "text"),
             ("Tür", lambda o: o.product.get_kind_display(), False, "text"),
             ("Girdi", lambda o: o.product.name, False, "text"),
-            ("Doz/dönüm", lambda o: o.rate_per_da, True, "num2"),
+            ("Doz / Dekar", lambda o: o.rate_per_da, True, "num2"),
             ("Miktar", lambda o: o.quantity, True, "num2"),
             ("Birim", lambda o: _unit(o.unit or o.product.default_unit), False, "text"),
             ("Not", lambda o: o.note, False, "text"),
@@ -381,13 +369,13 @@ RECORD_KINDS = {
             ("Toplam kg", lambda o: o.total_kg, True, "num2"),
             ("Nem %", lambda o: o.moisture_pct, True, "num1"),
             ("TL/kg", lambda o: o.price_per_kg, True, "money"),
-            ("Gelir TL", lambda o: o.revenue_try, True, "money"),
+            ("Gelir", lambda o: o.revenue_try, True, "money"),
             ("Not", lambda o: o.note, False, "text"),
         ],
     },
     "cost": {
-        "plural": "Maliyetler",
-        "singular": "Maliyet",
+        "plural": "Giderler",
+        "singular": "Gider",
         "model": Cost,
         "form": CostForm,
         "list": lambda user: Cost.objects.filter(planting__parcel__user=user).select_related("planting__parcel", "planting__parcel__locality", "planting__crop").order_by("-date", "-id"),
@@ -400,8 +388,8 @@ RECORD_KINDS = {
             ("Kalem", lambda o: o.item, False, "text"),
             ("Birim", lambda o: o.unit, False, "text"),
             ("Miktar", lambda o: o.quantity, True, "num2"),
-            ("Birim fiyat", lambda o: o.unit_price, True, "money"),
-            ("Tutar TL", lambda o: o.amount_try, True, "money"),
+            ("Fiyat", lambda o: o.unit_price, True, "money"),
+            ("Tutar", lambda o: o.amount_try, True, "money"),
             ("Not", lambda o: o.note, False, "text"),
         ],
     },
@@ -574,7 +562,7 @@ def record_delete(request, kind, pk):
                 request,
                 "Bu ekime bağlı kayıtlar var "
                 f"({counts['applications']} uygulama, {counts['harvests']} hasat, "
-                f"{counts['costs']} maliyet); önce onları silin.",
+                f"{counts['costs']} gider); önce onları silin.",
             )
         else:
             messages.error(

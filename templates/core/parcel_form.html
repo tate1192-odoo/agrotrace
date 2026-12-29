@@ -1,9 +1,9 @@
 {% extends "core/base.html" %}
-{% block title %}{% if parcel %}Parsel düzenle{% else %}Yeni parsel{% endif %}{% endblock %}
+{% block title %}{% if parcel %}Parsel Düzenle{% else %}Yeni Parsel{% endif %}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <h1 class="page-title">{% if parcel %}{{ parcel.cadastral_no }} · düzenle{% else %}Yeni parsel{% endif %}</h1>
+    <h1 class="page-title">{% if parcel %}{{ parcel.cadastral_no }} · Düzenle{% else %}Yeni Parsel{% endif %}</h1>
     <p class="page-subtitle">Parsel alanı ve konum bilgilerini girin.</p>
   </div>
   <div class="flex gap-2">

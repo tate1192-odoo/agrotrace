@@ -8,28 +8,21 @@
   </div>
   <div class="flex gap-2 flex-wrap">
     <a class="btn btn-ghost btn-sm bg-base-100 border border-base-300" href="{% url 'crops' %}">Ürünler</a>
-    <a class="btn btn-primary btn-sm" href="{% url 'record_new' 'planting' %}">+ Yeni ekim</a>
+    <a class="btn btn-primary btn-sm" href="{% url 'record_new' 'planting' %}">+ Yeni Ekim</a>
   </div>
 </div>
 
-<div class="stat-grid">
+<div class="stat-grid xl:grid-cols-3">
   <div class="stat-card">
-    <span class="stat-label">Tarla alanı</span>
-    <div class="stat-value">{{ stats.field_decares|floatformat:"-2g" }} <span class="stat-unit">dönüm</span></div>
-    <p class="stat-meta">{{ stats.fields }} tarla parseli</p>
-  </div>
-  <div class="stat-card">
-    <span class="stat-label">Çayır alanı</span>
-    <div class="stat-value">{{ stats.meadow_decares|floatformat:"-2g" }} <span class="stat-unit">dönüm</span></div>
-    <p class="stat-meta">{{ stats.meadows }} çayır parseli</p>
-  </div>
-  <div class="stat-card">
-    <span class="stat-label">Toplam parsel</span>
+    <span class="stat-label">Parseller</span>
     <div class="stat-value">{{ stats.parcels }}</div>
-    <p class="stat-meta">{{ stats.fields }} tarla · {{ stats.meadows }} çayır</p>
   </div>
   <div class="stat-card">
-    <span class="stat-label">Ekim kaydı</span>
+    <span class="stat-label">Toplam Alan</span>
+    <div class="stat-value">{{ stats.total_decares|floatformat:"-2g" }} <span class="stat-unit">dekar</span></div>
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">Ekim Sayısı</span>
     <div class="stat-value">{{ stats.plantings }}</div>
     <p class="stat-meta">iptal edilenler hariç</p>
   </div>
@@ -38,15 +31,15 @@
 <section class="table-card mb-6">
   <div class="card-head">
     <div>
-      <h2 class="card-title">Son ekimler</h2>
+      <h2 class="card-title">Ekimler</h2>
       <p class="card-desc">Parsel, ürün ve hasat durumlarına göre güncel ekim kayıtları</p>
     </div>
-    <a class="text-link text-xs" href="{% url 'record_list' 'planting' %}">Tüm ekimler →</a>
+    <a class="text-link text-xs" href="{% url 'record_list' 'planting' %}">Tümünü gör →</a>
   </div>
   {% if plantings %}
   <div class="table-scroll">
     <table class="data-table">
-      <thead><tr><th>Yıl</th><th>Parsel</th><th>Ürün</th><th class="text-right">Dönüm</th><th>Durum</th><th></th></tr></thead>
+      <thead><tr><th>Yıl</th><th>Parsel</th><th>Ürün</th><th class="text-right">Dekar</th><th>Durum</th><th></th></tr></thead>
       <tbody>
       {% for p in plantings %}
         <tr>
@@ -64,7 +57,7 @@
   {% else %}
   <div class="p-6 flex flex-wrap items-center justify-between gap-3">
     <p class="text-sm opacity-70">Henüz ekim kaydınız yok. İlk ekiminizi birkaç saniyede ekleyebilirsiniz.</p>
-    {% if stats.parcels %}<a class="btn btn-primary btn-sm" href="{% url 'record_new' 'planting' %}">+ Yeni ekim</a>{% else %}<a class="btn btn-primary btn-sm" href="{% url 'parcel_new' %}">+ Yeni parsel</a>{% endif %}
+    {% if stats.parcels %}<a class="btn btn-primary btn-sm" href="{% url 'record_new' 'planting' %}">+ Yeni Ekim</a>{% else %}<a class="btn btn-primary btn-sm" href="{% url 'parcel_new' %}">+ Yeni Parsel</a>{% endif %}
   </div>
   {% endif %}
 </section>
@@ -84,7 +77,7 @@
   {% if not window_station %}
   <div class="p-6 flex flex-wrap items-center justify-between gap-3">
     <p class="text-sm opacity-70">Parsellerinizde verim tahmini için uygun iklim hücresi tanımlı değil. Parselinizi düzenleyip iklim hücresi seçtiğinizde verim penceresi burada görünür.</p>
-    {% if stats.parcels %}<a class="btn btn-primary btn-sm" href="{% url 'parcels' %}">Parsellere git</a>{% else %}<a class="btn btn-primary btn-sm" href="{% url 'parcel_new' %}">+ Yeni parsel</a>{% endif %}
+    {% if stats.parcels %}<a class="btn btn-primary btn-sm" href="{% url 'parcels' %}">Parsellere git</a>{% else %}<a class="btn btn-primary btn-sm" href="{% url 'parcel_new' %}">+ Yeni Parsel</a>{% endif %}
   </div>
   {% else %}
   <div class="table-scroll">

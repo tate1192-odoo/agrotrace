@@ -18,16 +18,16 @@ _ICONS = {
 _PAGE_TITLES = {
     "dashboard": "Panel",
     "parcels": "Parseller",
-    "parcel_new": "Yeni parsel",
-    "parcel_edit": "Parsel düzenle",
+    "parcel_new": "Yeni Parsel",
+    "parcel_edit": "Parsel Düzenle",
     "blocks": "Bloklar",
-    "block_new": "Yeni blok",
-    "block_edit": "Blok düzenle",
+    "block_new": "Yeni Blok",
+    "block_edit": "Blok Düzenle",
     "crops": "Ürünler",
-    "crop_new": "Yeni ürün",
-    "crop_edit": "Ürün düzenle",
+    "crop_new": "Yeni Ürün",
+    "crop_edit": "Ürün Düzenle",
     "order_list": "Sipariş listesi",
-    "climate": "İklim verisi",
+    "climate": "İklim Verisi",
     "records": "Kayıtlar",
 }
 
@@ -57,7 +57,7 @@ def nav(request):
         config = RECORD_KINDS.get(kind)
         if config:
             page_title = config["plural"] if url_name == "record_list" else (
-                f"Yeni {config['singular'].lower()}" if url_name == "record_new" else f"{config['singular']} düzenle"
+                f"Yeni {config['singular']}" if url_name == "record_new" else f"{config['singular']} Düzenle"
             )
 
     if request.user.is_authenticated:
@@ -88,11 +88,6 @@ def nav(request):
                 "active": is_records,
             },
             {
-                "label": "Sipariş listesi",
-                "url": reverse("order_list"),
-                "active": url_name == "order_list",
-            },
-            {
                 "label": "İklim",
                 "url": reverse("climate"),
                 "active": url_name == "climate",
@@ -118,7 +113,7 @@ def nav(request):
             ("norm", "Normlar"),
             ("application", "Uygulamalar"),
             ("harvest", "Hasatlar"),
-            ("cost", "Maliyetler"),
+            ("cost", "Giderler"),
         ]
         nav_groups = [
             {
@@ -150,7 +145,6 @@ def nav(request):
             {
                 "label": "Analiz",
                 "items": [
-                    item("Sipariş listesi", reverse("order_list"), url_name == "order_list", "order"),
                     item("İklim", reverse("climate"), url_name == "climate", "climate"),
                 ],
             },
@@ -159,7 +153,7 @@ def nav(request):
             nav_groups.append({
                 "label": "Sistem",
                 "items": [
-                    item("Yönetim paneli", reverse("admin:index"), request.path.startswith("/admin/"), "admin"),
+                    item("Yönetim Paneli", reverse("admin:index"), request.path.startswith("/admin/"), "admin"),
                 ],
             })
 

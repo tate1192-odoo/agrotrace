@@ -1,15 +1,15 @@
 {% extends "core/base.html" %}
 {% load agrotrace %}
-{% block title %}Kayıtlar{% endblock %}
+{% block title %}{{ plural }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <h1 class="page-title">Kayıtlar</h1>
-    <p class="page-subtitle">Ekim, uygulama, hasat, maliyet ve norm kayıtlarınızı buradan yönetin.</p>
+    <h1 class="page-title">{{ plural }}</h1>
+    <p class="page-subtitle">Ekim, uygulama, hasat, gider ve norm kayıtlarınızı buradan yönetin.</p>
   </div>
   <div class="flex gap-2 flex-wrap">
     <a class="btn btn-sm bg-base-100 border border-base-300" href="?format=csv">CSV indir</a>
-    <a class="btn btn-primary btn-sm" href="{% url 'record_new' kind %}">+ Yeni {{ singular|lower }}</a>
+    <a class="btn btn-primary btn-sm" href="{% url 'record_new' kind %}">+ Yeni {{ singular }}</a>
   </div>
 </div>
 
@@ -50,7 +50,7 @@
           </td>
         </tr>
       {% empty %}
-        <tr><td colspan="{{ columns|length|add:1 }}" class="py-10 text-center text-sm opacity-70">Henüz {{ plural|lower }} kaydınız yok. <a class="text-link" href="{% url 'record_new' kind %}">+ Yeni {{ singular|lower }}</a> ile ekleyebilirsiniz.</td></tr>
+        <tr><td colspan="{{ columns|length|add:1 }}" class="py-10 text-center text-sm opacity-70">Henüz {{ singular|lower }} kaydınız yok. <a class="text-link" href="{% url 'record_new' kind %}">+ Yeni {{ singular }}</a> ile ekleyebilirsiniz.</td></tr>
       {% endfor %}
       </tbody>
     </table>

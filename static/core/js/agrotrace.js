@@ -13,7 +13,7 @@
           <span class="relation-note">otomatik</span>
         </div>
         <div class="relation-item">
-          <span class="relation-label">Dönüm</span>
+          <span class="relation-label">Dekar</span>
           <span class="relation-value" id="auto-decare" t-out="this.state.decare"></span>
           <span class="relation-note">parselden</span>
         </div>

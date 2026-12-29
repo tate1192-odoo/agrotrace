@@ -1,9 +1,9 @@
 {% extends "core/base.html" %}
-{% block title %}{% if crop %}Ürünü düzenle{% else %}Yeni ürün{% endif %}{% endblock %}
+{% block title %}{% if crop %}Ürün Düzenle{% else %}Yeni Ürün{% endif %}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <h1 class="page-title">{% if crop %}{{ crop.name }} · düzenle{% else %}Yeni ürün{% endif %}</h1>
+    <h1 class="page-title">{% if crop %}{{ crop.name }} · Düzenle{% else %}Yeni Ürün{% endif %}</h1>
     <p class="page-subtitle">Ürün kataloğunda kullanılacak adı belirleyin.</p>
   </div>
   <a class="btn btn-ghost btn-sm" href="{% url 'crops' %}">← Ürünler</a>

@@ -7,6 +7,7 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
+from django import forms
 from django.conf import settings
 from django.core.exceptions import FieldDoesNotExist, ValidationError
 from django.core.cache import cache
@@ -25,7 +26,7 @@ from .admin import AgroUserChangeForm, AgroUserCreationForm
 from .models import (
     Application, Aspect, Block, Cost, Crop, DailyClimate, Document, Fertilizer,
     Harvest, InputItem, Locality, Measurement, Norm, Parcel, Planting, User,
-    WaterSource,
+    WaterSource, normalize_catalog_name, normalize_crop_name,
 )
 
 
@@ -52,7 +53,7 @@ class UserScopedFormTests(TestCase):
         self.other_parcel = Parcel.objects.create(
             user=self.other_user, cadastral_no="2/1", decare=20
         )
-        self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.crop = Crop.objects.get_or_create(name=normalize_crop_name("nohut"))[0]
         self.planting = Planting.objects.create(
             parcel=self.parcel, year=2027, crop=self.crop
         )
@@ -112,11 +113,11 @@ class CropCatalogueTests(TestCase):
             "5550000019", "secret", name="Yönetici", is_staff=True, is_superuser=True
         )
         self.parcel = Parcel.objects.create(user=self.user, cadastral_no="10/1", decare=10)
-        self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.crop = Crop.objects.get_or_create(name=normalize_crop_name("nohut"))[0]
 
     def test_crop_name_is_normalized_on_save(self):
         crop = Crop.objects.create(name="  FASULYE   Yerli ")
-        self.assertEqual(crop.name, "fasulye yerli")
+        self.assertEqual(crop.name, "Fasulye Yerli")
 
     def test_crop_names_are_globally_unique(self):
         Crop.objects.create(name="bakla")
@@ -124,21 +125,21 @@ class CropCatalogueTests(TestCase):
             Crop.objects.create(name=" BAKLA ")
 
     def test_shared_catalogue_seeded_with_defaults(self):
-        for name in ("buğday", "arpa", "mercimek", "nohut", "kimyon"):
+        for name in ("Buğday", "Arpa", "Mercimek", "Nohut", "Kimyon"):
             self.assertTrue(Crop.objects.filter(name=name).exists(), name)
 
     def test_crop_catalogue_lists_all_crops_for_any_user(self):
         self.client.force_login(self.other_user)
         response = self.client.get(reverse("crops"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "nohut")
-        self.assertContains(response, "buğday")
+        self.assertContains(response, "Nohut")
+        self.assertContains(response, "Buğday")
 
     def test_crop_create_via_view_normalizes_and_saves(self):
         self.client.force_login(self.staff)
         response = self.client.post(reverse("crop_new"), {"name": "  Soya  "})
         self.assertRedirects(response, reverse("crops"))
-        self.assertTrue(Crop.objects.filter(name="soya").exists())
+        self.assertTrue(Crop.objects.filter(name="Soya").exists())
 
     def test_crop_create_duplicate_name_shows_error(self):
         self.client.force_login(self.staff)
@@ -154,7 +155,7 @@ class CropCatalogueTests(TestCase):
         )
         self.assertRedirects(response, reverse("crops"))
         self.crop.refresh_from_db()
-        self.assertEqual(self.crop.name, "kırmızı nohut")
+        self.assertEqual(self.crop.name, "Kırmızı Nohut")
 
     def test_crop_delete_unused(self):
         extra = Crop.objects.create(name="fiğ")
@@ -245,13 +246,13 @@ class PlantingFormUXTests(TestCase):
         self.user = User.objects.create_user("5550000014", "secret", name="OnDördüncü")
         self.other = User.objects.create_user("5550000015", "secret", name="OnBeşinci")
         self.parcel = Parcel.objects.create(user=self.user, cadastral_no="14/1", decare=Decimal("10.50"))
-        self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.crop = Crop.objects.get_or_create(name=normalize_crop_name("nohut"))[0]
 
     def test_planting_form_exposes_only_simplified_fields(self):
         form = PlantingForm(user=self.user)
         self.assertEqual(
             list(form.fields),
-            ["parcel", "crop", "planted_on", "harvested_on", "status", "fertilizers", "note"],
+            ["parcel", "crop", "planted_on", "harvested_on", "status", "note"],
         )
 
     def test_planting_year_defaults_to_current_year(self):
@@ -363,9 +364,9 @@ class PlantingFormUXTests(TestCase):
         response = self.client.get(reverse("record_list", args=["planting"]))
         self.assertEqual(response.status_code, 200)
         columns = [c["label"] for c in response.context["columns"]]
-        self.assertEqual(columns, ["Yıl", "Parsel", "Ürün", "Gübreler", "Dönüm", "Ekim", "Hasat", "Durum"])
+        self.assertEqual(columns, ["Yıl", "Parsel", "Ürün", "Dekar", "Ekim Tarihi", "Hasat Tarihi", "Durum"])
         cells = response.context["rows"][0]["cells"]
-        self.assertEqual(cells[4]["value"], Decimal("10.50"))
+        self.assertEqual(cells[3]["value"], Decimal("10.50"))
         self.assertNotContains(response, "Çeşit")
         self.assertNotContains(response, "eski çeşit")
 
@@ -386,7 +387,7 @@ class PlantingFormUXTests(TestCase):
         self.client.force_login(new_user)
         response = self.client.get(reverse("record_new", args=["planting"]))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "buğday")
+        self.assertContains(response, "Buğday")
         self.assertNotContains(response, "Henüz ürün yok")
 
     def test_planting_edit_shows_related_records_and_prefills_new_child(self):
@@ -398,7 +399,7 @@ class PlantingFormUXTests(TestCase):
         self.client.force_login(self.user)
         edit = self.client.get(reverse("record_edit", args=["planting", planting.pk]))
         self.assertEqual(edit.status_code, 200)
-        self.assertContains(edit, "İlişkili kayıtlar")
+        self.assertContains(edit, "İlişkili Kayıtlar")
         self.assertContains(edit, "DAP")
         self.assertEqual(list(edit.context["related"]["applications"]), [application])
 
@@ -459,7 +460,7 @@ class ValidationTests(TestCase):
         self.parcel = Parcel.objects.create(
             user=self.user, cadastral_no="3/1", decare=10
         )
-        self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.crop = Crop.objects.get_or_create(name=normalize_crop_name("nohut"))[0]
         self.planting = Planting.objects.create(
             parcel=self.parcel, year=2027, crop=self.crop,
             planted_on=date(2027, 4, 1), harvested_on=date(2027, 8, 1),
@@ -575,7 +576,7 @@ class DeletionProtectionTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("5550000030", "secret", name="Otuz")
         self.parcel = Parcel.objects.create(user=self.user, cadastral_no="30/1", decare=10)
-        self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.crop = Crop.objects.get_or_create(name=normalize_crop_name("nohut"))[0]
         self.planting = Planting.objects.create(parcel=self.parcel, year=2027, crop=self.crop)
 
     def test_parcel_with_planting_cannot_be_deleted(self):
@@ -590,7 +591,7 @@ class DeletionProtectionTests(TestCase):
 class NormDuplicateTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("5550000004", "secret", name="Dördüncü")
-        self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.crop = Crop.objects.get_or_create(name=normalize_crop_name("nohut"))[0]
         self.tohum = get_product("tohum", InputItem.Kind.SEED)
         self.norm = Norm.objects.create(
             user=self.user, year=2027, crop=self.crop, date=date(2027, 3, 1),
@@ -637,7 +638,7 @@ class OrderListTests(TestCase):
         self.user = User.objects.create_user("5550000040", "secret", name="Kırk")
         self.other = User.objects.create_user("5550000041", "secret", name="KırkBir")
         self.parcel = Parcel.objects.create(user=self.user, cadastral_no="40/1", decare=Decimal("30.50"))
-        self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.crop = Crop.objects.get_or_create(name=normalize_crop_name("nohut"))[0]
         self.planting = Planting.objects.create(
             parcel=self.parcel, year=2027, crop=self.crop
         )
@@ -654,7 +655,7 @@ class OrderListTests(TestCase):
         rows = response.context["rows"]
         self.assertEqual(len(rows), 1)
         row = rows[0]
-        self.assertEqual(row["crop"].name, "nohut")
+        self.assertEqual(row["crop"].name, "Nohut")
         self.assertEqual(row["decares"], Decimal("30.50"))
         self.assertEqual(row["quantity"], Decimal("381.3"))
         # amount uses the unrounded quantity (30.50 da x 12.50 kg/da = 381.25 kg x 100 TL)
@@ -820,9 +821,9 @@ class DefinitionCatalogueTests(TestCase):
         parcel = Parcel.objects.get(user=self.user, cadastral_no="70/7")
         self.assertEqual(parcel.locality.name, "Yeni Mevki")
 
-    def test_planting_form_saves_multiple_fertilizers(self):
+    def test_planting_form_omits_fertilizers_but_model_keeps_them(self):
         parcel = Parcel.objects.create(user=self.user, cadastral_no="70/5", decare=5)
-        crop = Crop.objects.get_or_create(name="buğday")[0]
+        crop = Crop.objects.get_or_create(name=normalize_crop_name("buğday"))[0]
         dap = Fertilizer.objects.get(name="DAP")
         ure = Fertilizer.objects.get(name="Üre")
         form = PlantingForm(
@@ -834,22 +835,26 @@ class DefinitionCatalogueTests(TestCase):
             },
             user=self.user,
         )
+        self.assertNotIn("fertilizers", form.fields)
         self.assertTrue(form.is_valid(), form.errors)
         planting = form.save()
+        self.assertEqual(planting.fertilizers.count(), 0)
+        planting.fertilizers.add(dap, ure)
         self.assertCountEqual([f.name for f in planting.fertilizers.all()], ["DAP", "Üre"])
 
-    def test_planting_list_shows_fertilizers(self):
+    def test_planting_list_hides_fertilizers_column(self):
         parcel = Parcel.objects.create(user=self.user, cadastral_no="70/6", decare=5)
-        crop = Crop.objects.get_or_create(name="nohut")[0]
+        crop = Crop.objects.get_or_create(name=normalize_crop_name("nohut"))[0]
         planting = Planting.objects.create(parcel=parcel, year=2027, crop=crop)
         planting.fertilizers.add(Fertilizer.objects.get(name="DAP"))
         self.client.force_login(self.user)
         response = self.client.get(reverse("record_list", args=["planting"]))
-        self.assertContains(response, "DAP")
+        self.assertNotIn("Gübreler", [c["label"] for c in response.context["columns"]])
+        self.assertNotContains(response, ">DAP<")
 
     def test_record_api_includes_fertilizers(self):
         parcel = Parcel.objects.create(user=self.user, cadastral_no="70/8", decare=5)
-        crop = Crop.objects.get_or_create(name="arpa")[0]
+        crop = Crop.objects.get_or_create(name=normalize_crop_name("arpa"))[0]
         planting = Planting.objects.create(parcel=parcel, year=2027, crop=crop)
         planting.fertilizers.add(Fertilizer.objects.get(name="Azot"))
         self.client.force_login(self.user)
@@ -939,12 +944,12 @@ class SeedDemoTests(TestCase):
         )
         self.assertFalse(
             Norm.objects.filter(user=self.admin).filter(
-                year=2026, crop__name__in=["mercimek", "arpa"]
+                year=2026, crop__name__in=["Mercimek", "Arpa"]
             ).exists()
         )
         self.assertFalse(
             Norm.objects.filter(user=self.standard).filter(
-                year=2026, crop__name__in=["nohut", "buğday"]
+                year=2026, crop__name__in=["Nohut", "Buğday"]
             ).exists()
         )
         self.assertTrue(DailyClimate.objects.filter(station="merkez").exists())
@@ -953,12 +958,12 @@ class SeedDemoTests(TestCase):
         self.client.force_login(self.admin)
         response = self.client.get(reverse("order_list"), {"year": 2026})
         self.assertEqual(response.context["total_amount"], Decimal("85000.00"))
-        self.assertNotContains(response, "mercimek")
+        self.assertNotContains(response, "Mercimek")
 
         self.client.force_login(self.standard)
         response = self.client.get(reverse("order_list"), {"year": 2026})
         self.assertEqual(response.context["total_amount"], Decimal("52240.00"))
-        self.assertNotContains(response, "nohut")
+        self.assertNotContains(response, "Nohut")
 
     def test_admin_access_for_both_demo_users(self):
         self.client.force_login(self.admin)
@@ -1203,7 +1208,7 @@ class HarvestRulesTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("5550000100", "secret", name="Yüz")
         self.parcel = Parcel.objects.create(user=self.user, cadastral_no="100/1", decare=10)
-        self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.crop = Crop.objects.get_or_create(name=normalize_crop_name("nohut"))[0]
         self.planting = Planting.objects.create(
             parcel=self.parcel,
             year=2027,
@@ -1282,7 +1287,7 @@ class InputDateRulesTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("5550000101", "secret", name="YüzBir")
         self.parcel = Parcel.objects.create(user=self.user, cadastral_no="101/1", decare=10)
-        self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.crop = Crop.objects.get_or_create(name=normalize_crop_name("nohut"))[0]
         self.planting = Planting.objects.create(
             parcel=self.parcel,
             year=2027,
@@ -1370,7 +1375,7 @@ class PlantingDeletionGuardTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("5550000102", "secret", name="Yüzİki")
         self.parcel = Parcel.objects.create(user=self.user, cadastral_no="102/1", decare=10)
-        self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.crop = Crop.objects.get_or_create(name=normalize_crop_name("nohut"))[0]
         self.planting = Planting.objects.create(parcel=self.parcel, year=2027, crop=self.crop)
         self.application = Application.objects.create(
             planting=self.planting,
@@ -1433,8 +1438,8 @@ class ApiRecordsTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("5550000105", "secret", name="YüzBeş")
         self.parcel = Parcel.objects.create(user=self.user, cadastral_no="105/1", decare=Decimal("10.00"))
-        self.crop = Crop.objects.get_or_create(name="nohut")[0]
-        self.other_crop = Crop.objects.get_or_create(name="arpa")[0]
+        self.crop = Crop.objects.get_or_create(name=normalize_crop_name("nohut"))[0]
+        self.other_crop = Crop.objects.get_or_create(name=normalize_crop_name("arpa"))[0]
         self.planting = Planting.objects.create(
             parcel=self.parcel,
             year=2027,
@@ -1528,7 +1533,7 @@ class InputCatalogueTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("5550000110", "secret", name="YüzOn")
         self.parcel = Parcel.objects.create(user=self.user, cadastral_no="110/1", decare=Decimal("10.00"))
-        self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.crop = Crop.objects.get_or_create(name=normalize_crop_name("nohut"))[0]
         self.planting = Planting.objects.create(
             parcel=self.parcel,
             year=2027,
@@ -1679,7 +1684,7 @@ class Phase5UITests(TestCase):
             user=self.user, cadastral_no="120/1", decare=Decimal("10.00"),
             climate_cell="merkez",
         )
-        self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.crop = Crop.objects.get_or_create(name=normalize_crop_name("nohut"))[0]
         self.block = Block.objects.create(user=self.user, name="Kuzey Blok")
         self.planting = Planting.objects.create(
             parcel=self.parcel, year=2027, crop=self.crop,
@@ -1713,7 +1718,7 @@ class Phase5UITests(TestCase):
         response = self.client.get(reverse("record_list", args=["planting"]))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Ekimler")
-        for label in ("Normlar", "Uygulamalar", "Hasatlar", "Maliyetler"):
+        for label in ("Normlar", "Uygulamalar", "Hasatlar", "Giderler"):
             self.assertContains(response, label)
         self.assertContains(response, "Düzenle")
         self.assertContains(response, "data-confirm=")
@@ -1784,8 +1789,8 @@ class Phase5UITests(TestCase):
         self.assertContains(response, 'for="id_cadastral_no"')
 
         planting_form = self.client.get(reverse("record_new", args=["planting"]))
-        self.assertContains(planting_form, "<legend")
-        self.assertContains(planting_form, "Gübreler")
+        self.assertContains(planting_form, 'for="id_parcel"')
+        self.assertNotContains(planting_form, "Gübreler")
 
         crop_list = self.client.get(reverse("crops"))
         self.assertContains(crop_list, 'id="confirm-dialog"')
@@ -1834,7 +1839,7 @@ class Phase5UITests(TestCase):
         norm = self.client.get(reverse("record_list", args=["norm"]))
         self.assertContains(norm, "01.03.2027")
         self.assertContains(norm, "100,00 TL")
-        self.assertContains(norm, "Miktar/dönüm")
+        self.assertContains(norm, "Miktar / Dekar")
 
     def test_dashboard_and_climate_copy_are_consistent_and_free_of_dev_jargon(self):
         self.client.force_login(self.user)
@@ -1843,7 +1848,10 @@ class Phase5UITests(TestCase):
             self.assertNotContains(dashboard, text)
         self.assertContains(dashboard, "kg/da karşılığı")
         self.assertContains(dashboard, "Yazbaşı (mm)")
-        self.assertContains(dashboard, "Tüm ekimler")
+        self.assertContains(dashboard, "Tümünü gör")
+        self.assertContains(dashboard, "Toplam Alan")
+        self.assertContains(dashboard, "Ekim Sayısı")
+        self.assertNotContains(dashboard, "Çayır alanı")
 
         DailyClimate.objects.create(
             station="merkez", date=date(2026, 7, 20), rain_mm=5,
@@ -1863,3 +1871,101 @@ class Phase5UITests(TestCase):
         response = self.client.get(reverse("climate"))
         self.assertContains(response, "Henüz iklim verisi yüklenmedi.")
         self.assertNotContains(response, "seed_climate")
+
+
+class Stage1LabelsAndFormsTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("5550000091", "secret-pass-123", name="Birinci")
+        self.parcel = Parcel.objects.create(user=self.user, cadastral_no="1/1", decare=Decimal("10.50"))
+        self.crop = Crop.objects.get_or_create(name=normalize_crop_name("nohut"))[0]
+        self.planting = Planting.objects.create(parcel=self.parcel, year=2027, crop=self.crop)
+
+    def test_catalog_name_turkish_capitalization_rules(self):
+        cases = {
+            "nohut": "Nohut",
+            "  kırmızı   nohut ": "Kırmızı Nohut",
+            "kazım güzel": "Kazım Güzel",
+            "ıspanak": "Ispanak",
+            "isirgan": "İsirgan",
+            "IĞDIR": "Iğdır",
+            "İSTANBUL": "İstanbul",
+            "DAP": "DAP",
+            "dap": "DAP",
+            "tohum": "Tohum",
+        }
+        for raw, expected in cases.items():
+            self.assertEqual(normalize_catalog_name(raw), expected, raw)
+        self.assertEqual(self.crop.name, "Nohut")
+
+    def test_default_input_items_are_capitalized(self):
+        self.assertTrue(InputItem.objects.filter(name="Tohum").exists())
+        self.assertFalse(InputItem.objects.filter(name="tohum").exists())
+
+    def test_parcel_form_hides_kind_and_table_hides_nitelik(self):
+        form = ParcelForm(user=self.user)
+        self.assertNotIn("kind", form.fields)
+        self.assertEqual(form.fields["decare"].label, "Dekar")
+
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("parcels"))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Nitelik")
+        self.assertNotContains(response, "Ev / ahır")
+        self.assertContains(response, "Dekar")
+
+        post = self.client.post(reverse("parcel_new"), {"cadastral_no": "2/1", "decare": "5"})
+        self.assertRedirects(post, reverse("parcels"))
+        created = Parcel.objects.get(user=self.user, cadastral_no="2/1")
+        self.assertEqual(created.kind, Parcel.Kind.FIELD)
+        self.assertEqual(created.decare, Decimal("5.00"))
+
+    def test_branding_menu_and_cost_labels(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("dashboard"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Tarım Takibi")
+        self.assertNotContains(response, "Tarla defteri")
+        labels = [item["label"] for group in response.context["nav_groups"] for item in group["items"]]
+        self.assertNotIn("Sipariş listesi", labels)
+        self.assertIn("Giderler", labels)
+
+        # Hidden from menu, but the page itself still works when opened directly.
+        self.assertEqual(self.client.get(reverse("order_list")).status_code, 200)
+
+        records = self.client.get(reverse("record_list", args=["cost"]))
+        self.assertContains(records, '<h1 class="page-title">Giderler</h1>')
+
+        cost_form = self.client.get(reverse("record_new", args=["cost"]))
+        self.assertEqual(cost_form.status_code, 200)
+        self.assertContains(cost_form, '<option value="da">dekar</option>')
+        self.assertNotContains(cost_form, "Birim fiyat")
+        self.assertEqual(cost_form.context["form"].fields["unit_price"].label, "Fiyat")
+        self.assertEqual(cost_form.context["form"].fields["unit"].label, "Birim")
+
+    def test_cost_form_unit_choices_preserve_legacy_values(self):
+        form = CostForm(user=self.user)
+        self.assertIsInstance(form.fields["unit"].widget, forms.Select)
+        valid = CostForm(
+            data={
+                "planting": self.planting.pk,
+                "date": "2027-05-01",
+                "item": "Mazot",
+                "unit": "lt",
+                "quantity": "10",
+                "unit_price": "30",
+            },
+            user=self.user,
+        )
+        self.assertTrue(valid.is_valid(), valid.errors)
+
+        legacy = Cost.objects.create(
+            planting=self.planting, date=date(2027, 5, 2), item="Yem", unit="çuval"
+        )
+        edit_form = CostForm(instance=legacy, user=self.user)
+        self.assertIn(("çuval", "çuval"), edit_form.fields["unit"].choices)
+        post_edit = CostForm(
+            data={"planting": self.planting.pk, "date": "2027-05-02", "item": "Yem", "unit": "çuval"},
+            instance=legacy,
+            user=self.user,
+        )
+        self.assertTrue(post_edit.is_valid(), post_edit.errors)
