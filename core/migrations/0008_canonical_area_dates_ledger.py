@@ -87,6 +87,8 @@ def fill_dates_and_move_amounts(apps, schema_editor):
 
 class Migration(migrations.Migration):
 
+    atomic = False
+
     dependencies = [
         ("core", "0007_definition_catalogues"),
     ]
