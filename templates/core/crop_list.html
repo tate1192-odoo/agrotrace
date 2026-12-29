@@ -1,34 +1,36 @@
 {% extends "core/base.html" %}
 {% block title %}Ürünler{% endblock %}
 {% block content %}
-<div class="page-head">
+<div class="flex items-center justify-between gap-3 flex-wrap mb-4">
   <div>
-    <h1>Ürünler</h1>
-    <p class="subtitle">Ekim ve normlarda seçilecek ürün kataloğu.</p>
+    <h1 class="text-2xl font-bold">Ürünler</h1>
+    <p class="text-sm opacity-70">Ortak ürün kataloğu — ekim ve normlarda bu listeden seçilir.</p>
   </div>
-  <a class="button" href="{% url 'crop_new' %}">＋ Yeni ürün</a>
+  <a class="btn btn-primary btn-sm" href="{% url 'crop_new' %}">＋ Yeni ürün</a>
 </div>
 
-<div class="table-wrap">
-  <table>
+<div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
+  <table class="table table-zebra table-sm">
     <thead>
-      <tr><th>Ürün</th><th class="right">Ekim</th><th class="right">Norm</th><th></th></tr>
+      <tr><th>Ürün</th><th class="text-right">Ekim</th><th class="text-right">Norm</th><th></th></tr>
     </thead>
     <tbody>
     {% for c in crops %}
       <tr>
         <td><b>{{ c.name }}</b></td>
-        <td class="right">{{ c.planting_count }}</td>
-        <td class="right">{{ c.norm_count }}</td>
-        <td class="right actions">
-          <a href="{% url 'crop_edit' c.pk %}">Düzenle</a>
-          {% if not c.planting_count and not c.norm_count %}
-          <form method="post" action="{% url 'crop_delete' c.pk %}" onsubmit="return confirm('Silinsin mi?')">{% csrf_token %}
-            <button type="submit" class="link-btn">Sil</button>
-          </form>
-          {% else %}
-          <span class="muted-note">kullanımda</span>
-          {% endif %}
+        <td class="text-right">{{ c.planting_count }}</td>
+        <td class="text-right">{{ c.norm_count }}</td>
+        <td class="text-right">
+          <div class="flex gap-1 justify-end items-center">
+            <a class="link link-hover" href="{% url 'crop_edit' c.pk %}">Düzenle</a>
+            {% if not c.planting_count and not c.norm_count %}
+            <form method="post" action="{% url 'crop_delete' c.pk %}" onsubmit="return confirm('Silinsin mi?')">{% csrf_token %}
+              <button type="submit" class="btn btn-ghost btn-xs text-error">Sil</button>
+            </form>
+            {% else %}
+            <span class="badge badge-ghost">kullanımda</span>
+            {% endif %}
+          </div>
         </td>
       </tr>
     {% empty %}

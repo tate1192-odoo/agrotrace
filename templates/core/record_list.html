@@ -1,28 +1,30 @@
 {% extends "core/base.html" %}
 {% block title %}{{ plural }}{% endblock %}
 {% block content %}
-<div class="page-head">
-  <h1>{{ plural }}</h1>
-  <a class="button" href="{% url 'record_new' kind %}">＋ Yeni {{ singular|lower }}</a>
+<div class="flex items-center justify-between gap-3 flex-wrap mb-4">
+  <h1 class="text-2xl font-bold">{{ plural }}</h1>
+  <a class="btn btn-primary btn-sm" href="{% url 'record_new' kind %}">＋ Yeni {{ singular|lower }}</a>
 </div>
 
-<div class="table-wrap">
-  <table>
+<div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
+  <table class="table table-zebra table-sm">
     <thead>
       <tr>
-        {% for c in columns %}<th class="{% if c.right %}right{% endif %}">{{ c.label }}</th>{% endfor %}
+        {% for c in columns %}<th class="{% if c.right %}text-right{% endif %}">{{ c.label }}</th>{% endfor %}
         <th></th>
       </tr>
     </thead>
     <tbody>
     {% for row in rows %}
       <tr>
-        {% for cell in row.cells %}<td class="{% if cell.right %}right{% endif %}">{{ cell.value|default_if_none:"" }}</td>{% endfor %}
-        <td class="right actions">
-          <a href="{% url 'record_edit' kind row.pk %}">Düzenle</a>
-          <form method="post" action="{% url 'record_delete' kind row.pk %}" onsubmit="return confirm('Silinsin mi?')">{% csrf_token %}
-            <button type="submit" class="link-btn">Sil</button>
-          </form>
+        {% for cell in row.cells %}<td class="{% if cell.right %}text-right{% endif %}">{{ cell.value|default_if_none:"" }}</td>{% endfor %}
+        <td class="text-right">
+          <div class="flex gap-1 justify-end items-center">
+            <a class="link link-hover" href="{% url 'record_edit' kind row.pk %}">Düzenle</a>
+            <form method="post" action="{% url 'record_delete' kind row.pk %}" onsubmit="return confirm('Silinsin mi?')">{% csrf_token %}
+              <button type="submit" class="btn btn-ghost btn-xs text-error">Sil</button>
+            </form>
+          </div>
         </td>
       </tr>
     {% empty %}

@@ -2,111 +2,113 @@
 {% load static %}
 {% block title %}{% if is_new %}Yeni {{ singular|lower }}{% else %}{{ singular }} düzenle{% endif %}{% endblock %}
 {% block content %}
-<div class="page-head">
-  <h1>{% if is_new %}Yeni {{ singular|lower }}{% else %}{{ singular }} düzenle{% endif %}</h1>
-  <a class="outline-button" href="{% url 'record_list' kind %}">← {{ plural }}</a>
+<div class="flex items-center justify-between gap-3 flex-wrap mb-4">
+  <h1 class="text-2xl font-bold">{% if is_new %}Yeni {{ singular|lower }}{% else %}{{ singular }} düzenle{% endif %}</h1>
+  <a class="btn btn-ghost btn-sm" href="{% url 'record_list' kind %}">← {{ plural }}</a>
 </div>
 
 {% if crop_missing %}
-<div class="notice">Henüz ürün yok. Ekim veya norm kaydı için önce <a href="{% url 'crop_new' %}">ürün ekle</a>.</div>
+<div class="alert alert-warning mb-4"><span>Henüz ürün yok. Ekim veya norm kaydı için önce <a class="link" href="{% url 'crop_new' %}">ürün ekle</a>.</span></div>
 {% endif %}
 
-<form method="post" class="form-card" novalidate>
-  {% csrf_token %}
-  {% if kind == 'planting' %}
-  <div id="planting-relations"></div>
-  {% endif %}
-  {% include "core/_form_fields.html" %}
-  <div class="form-actions">
-    <button type="submit" class="button">Kaydet</button>
-    <a class="outline-button" href="{% url 'record_list' kind %}">Vazgeç</a>
+<form method="post" class="card bg-base-100 border border-base-300 shadow-sm" novalidate>
+  <div class="card-body">
+    {% csrf_token %}
+    {% if kind == 'planting' %}
+    <div id="planting-relations"></div>
+    {% endif %}
+    {% include "core/_form_fields.html" %}
+    <div class="card-actions justify-end mt-4">
+      <a class="btn btn-ghost" href="{% url 'record_list' kind %}">Vazgeç</a>
+      <button type="submit" class="btn btn-primary">Kaydet</button>
+    </div>
   </div>
 </form>
 
 {% if related %}
-<section class="section related-section">
-  <h2>İlişkili kayıtlar</h2>
-  <p class="hint">Bu ekime bağlı uygulama, hasat ve maliyet kayıtları.</p>
+<section class="mt-8">
+  <h2 class="text-lg font-semibold">İlişkili kayıtlar</h2>
+  <p class="text-sm opacity-70 mb-3">Bu ekime bağlı uygulama, hasat ve maliyet kayıtları.</p>
 
-  <div class="related-block">
-    <div class="related-head">
-      <h3>Uygulamalar ({{ related.applications|length }})</h3>
-      <a class="outline-button" href="{% url 'record_new' 'application' %}?planting={{ form.instance.pk }}">＋ Uygulama</a>
+  <div class="mb-6">
+    <div class="flex items-center justify-between gap-2 flex-wrap mb-2">
+      <h3 class="font-semibold">Uygulamalar ({{ related.applications|length }})</h3>
+      <a class="btn btn-outline btn-sm" href="{% url 'record_new' 'application' %}?planting={{ form.instance.pk }}">＋ Uygulama</a>
     </div>
     {% if related.applications %}
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Tarih</th><th>Tür</th><th>Kalem</th><th class="right">Miktar kg</th><th class="right">Tutar TL</th><th></th></tr></thead>
+    <div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
+      <table class="table table-zebra table-sm">
+        <thead><tr><th>Tarih</th><th>Tür</th><th>Kalem</th><th class="text-right">Miktar kg</th><th class="text-right">Tutar TL</th><th></th></tr></thead>
         <tbody>
         {% for a in related.applications %}
           <tr>
             <td>{{ a.date|date:"Y-m-d"|default:"—" }}</td>
             <td>{{ a.get_kind_display }}</td>
             <td>{{ a.item|default:"—" }}</td>
-            <td class="right">{{ a.quantity_kg|default_if_none:"" }}</td>
-            <td class="right">{{ a.amount_try|default_if_none:"" }}</td>
-            <td class="right actions"><a href="{% url 'record_edit' 'application' a.pk %}">Düzenle</a></td>
+            <td class="text-right">{{ a.quantity_kg|default_if_none:"" }}</td>
+            <td class="text-right">{{ a.amount_try|default_if_none:"" }}</td>
+            <td class="text-right"><a href="{% url 'record_edit' 'application' a.pk %}">Düzenle</a></td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
     {% else %}
-    <p class="empty-small">Henüz uygulama yok.</p>
+    <p class="text-sm opacity-60">Henüz uygulama yok.</p>
     {% endif %}
   </div>
 
-  <div class="related-block">
-    <div class="related-head">
-      <h3>Hasatlar ({{ related.harvests|length }})</h3>
-      <a class="outline-button" href="{% url 'record_new' 'harvest' %}?planting={{ form.instance.pk }}">＋ Hasat</a>
+  <div class="mb-6">
+    <div class="flex items-center justify-between gap-2 flex-wrap mb-2">
+      <h3 class="font-semibold">Hasatlar ({{ related.harvests|length }})</h3>
+      <a class="btn btn-outline btn-sm" href="{% url 'record_new' 'harvest' %}?planting={{ form.instance.pk }}">＋ Hasat</a>
     </div>
     {% if related.harvests %}
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Tarih</th><th class="right">kg/da</th><th class="right">Toplam kg</th><th class="right">Gelir TL</th><th></th></tr></thead>
+    <div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
+      <table class="table table-zebra table-sm">
+        <thead><tr><th>Tarih</th><th class="text-right">kg/da</th><th class="text-right">Toplam kg</th><th class="text-right">Gelir TL</th><th></th></tr></thead>
         <tbody>
         {% for h in related.harvests %}
           <tr>
             <td>{{ h.date|date:"Y-m-d"|default:"—" }}</td>
-            <td class="right">{{ h.kg_per_da|default_if_none:"" }}</td>
-            <td class="right">{{ h.total_kg|default_if_none:"" }}</td>
-            <td class="right">{{ h.revenue_try|default_if_none:"" }}</td>
-            <td class="right actions"><a href="{% url 'record_edit' 'harvest' h.pk %}">Düzenle</a></td>
+            <td class="text-right">{{ h.kg_per_da|default_if_none:"" }}</td>
+            <td class="text-right">{{ h.total_kg|default_if_none:"" }}</td>
+            <td class="text-right">{{ h.revenue_try|default_if_none:"" }}</td>
+            <td class="text-right"><a href="{% url 'record_edit' 'harvest' h.pk %}">Düzenle</a></td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
     {% else %}
-    <p class="empty-small">Henüz hasat kaydı yok.</p>
+    <p class="text-sm opacity-60">Henüz hasat kaydı yok.</p>
     {% endif %}
   </div>
 
-  <div class="related-block">
-    <div class="related-head">
-      <h3>Maliyetler ({{ related.costs|length }})</h3>
-      <a class="outline-button" href="{% url 'record_new' 'cost' %}?planting={{ form.instance.pk }}">＋ Maliyet</a>
+  <div class="mb-6">
+    <div class="flex items-center justify-between gap-2 flex-wrap mb-2">
+      <h3 class="font-semibold">Maliyetler ({{ related.costs|length }})</h3>
+      <a class="btn btn-outline btn-sm" href="{% url 'record_new' 'cost' %}?planting={{ form.instance.pk }}">＋ Maliyet</a>
     </div>
     {% if related.costs %}
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Tarih</th><th>Kalem</th><th>Miktar</th><th class="right">Tutar TL</th><th></th></tr></thead>
+    <div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
+      <table class="table table-zebra table-sm">
+        <thead><tr><th>Tarih</th><th>Kalem</th><th>Miktar</th><th class="text-right">Tutar TL</th><th></th></tr></thead>
         <tbody>
         {% for c in related.costs %}
           <tr>
             <td>{{ c.date|date:"Y-m-d"|default:"—" }}</td>
             <td>{{ c.item }}</td>
             <td>{{ c.quantity|default_if_none:"" }} {{ c.unit }}</td>
-            <td class="right">{{ c.amount_try|default_if_none:"" }}</td>
-            <td class="right actions"><a href="{% url 'record_edit' 'cost' c.pk %}">Düzenle</a></td>
+            <td class="text-right">{{ c.amount_try|default_if_none:"" }}</td>
+            <td class="text-right"><a href="{% url 'record_edit' 'cost' c.pk %}">Düzenle</a></td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
     {% else %}
-    <p class="empty-small">Henüz maliyet kaydı yok.</p>
+    <p class="text-sm opacity-60">Henüz maliyet kaydı yok.</p>
     {% endif %}
   </div>
 </section>

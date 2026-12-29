@@ -1,19 +1,21 @@
 {% extends "core/base.html" %}
 {% block title %}Giriş{% endblock %}
 {% block content %}
-<section class="login-card">
-  <h1>AgroTrace</h1>
-  <p class="subtitle">Tarla defteri · sipariş listesi · iklim penceresi</p>
-  {% if error %}<div class="error-box">{{ error }}</div>{% endif %}
-  <form method="post" action="{% url 'login' %}" novalidate>
-    {% csrf_token %}
-    <input type="hidden" name="next" value="{{ next }}">
-    <label for="id_phone">Telefon</label>
-    {{ form.phone }}
-    <label for="id_password">Şifre</label>
-    {{ form.password }}
-    <button type="submit" class="button">Giriş yap</button>
-  </form>
-  <p class="tip">Telefon 0 ile veya +90 ile yazılsa da olur.</p>
+<section class="card bg-base-100 shadow-xl w-full max-w-sm mx-auto mt-10">
+  <div class="card-body gap-3">
+    <h1 class="text-2xl font-bold text-primary">AgroTrace</h1>
+    <p class="text-sm opacity-70">Tarla defteri · sipariş listesi · iklim penceresi</p>
+    {% if error %}<div class="alert alert-error"><span>{{ error }}</span></div>{% endif %}
+    <form method="post" action="{% url 'login' %}" novalidate class="space-y-3">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      <label class="label pb-1" for="id_phone"><span class="label-text font-medium">Telefon</span></label>
+      {{ form.phone }}
+      <label class="label pb-1" for="id_password"><span class="label-text font-medium">Şifre</span></label>
+      {{ form.password }}
+      <button type="submit" class="btn btn-primary w-full">Giriş yap</button>
+    </form>
+    <p class="text-xs opacity-60">Telefon 0 ile veya +90 ile yazılsa da olur.</p>
+  </div>
 </section>
 {% endblock %}

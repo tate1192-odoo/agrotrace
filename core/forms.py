@@ -9,6 +9,37 @@ from .models import (
 )
 
 
+WIDGET_CLASSES = (
+    (forms.CheckboxSelectMultiple, "checkbox checkbox-primary"),
+    (forms.CheckboxInput, "checkbox checkbox-primary"),
+    (forms.SelectMultiple, "select select-bordered w-full"),
+    (forms.Select, "select select-bordered w-full"),
+    (forms.Textarea, "textarea textarea-bordered w-full"),
+    (forms.DateInput, "input input-bordered w-full"),
+    (forms.EmailInput, "input input-bordered w-full"),
+    (forms.PasswordInput, "input input-bordered w-full"),
+    (forms.NumberInput, "input input-bordered w-full"),
+    (forms.TextInput, "input input-bordered w-full"),
+)
+
+
+def apply_daisy_classes(form):
+    """Attach daisyUI classes to every widget rendered by a form."""
+    for field in form.fields.values():
+        widget = field.widget
+        for widget_type, css in WIDGET_CLASSES:
+            if isinstance(widget, widget_type):
+                classes = widget.attrs.get("class", "")
+                widget.attrs["class"] = f"{classes} {css}".strip()
+                break
+
+
+class DaisyFormMixin:
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        apply_daisy_classes(self)
+
+
 def clean_phone(phone):
     """Normalise any phone spelling to '5xxxxxxxxx'.
 
@@ -20,7 +51,7 @@ def clean_phone(phone):
     return digits
 
 
-class LoginForm(forms.Form):
+class LoginForm(DaisyFormMixin, forms.Form):
     phone = forms.CharField(
         label="Telefon",
         max_length=20,
@@ -35,7 +66,7 @@ class LoginForm(forms.Form):
         return clean_phone(self.cleaned_data["phone"])
 
 
-class CropForm(forms.ModelForm):
+class CropForm(DaisyFormMixin, forms.ModelForm):
     class Meta:
         model = Crop
         fields = ["name"]
@@ -60,7 +91,7 @@ class CropForm(forms.ModelForm):
         return name
 
 
-class BlockForm(forms.ModelForm):
+class BlockForm(DaisyFormMixin, forms.ModelForm):
     class Meta:
         model = Block
         fields = ["name", "direction", "note"]
@@ -88,7 +119,7 @@ class BlockForm(forms.ModelForm):
         return name
 
 
-class ParcelForm(forms.ModelForm):
+class ParcelForm(DaisyFormMixin, forms.ModelForm):
     new_locality = forms.CharField(
         label="Yeni mevki", max_length=80, required=False,
         help_text="Listede yoksa mevki adını yaz; kayıtla birlikte eklenir.",
@@ -210,7 +241,7 @@ class CropChoiceMixin:
             field.empty_label = "Ürün seçin"
 
 
-class PlantingForm(CropChoiceMixin, forms.ModelForm):
+class PlantingForm(CropChoiceMixin, DaisyFormMixin, forms.ModelForm):
     class Meta:
         model = Planting
         fields = ["parcel", "crop", "planted_on", "harvested_on", "status", "fertilizers", "note"]
@@ -260,7 +291,7 @@ class PlantingForm(CropChoiceMixin, forms.ModelForm):
         return exclude
 
 
-class NormForm(CropChoiceMixin, forms.ModelForm):
+class NormForm(CropChoiceMixin, DaisyFormMixin, forms.ModelForm):
     class Meta:
         model = Norm
         fields = ["year", "crop", "item", "kind", "rate_kg_da", "unit_price", "note"]
@@ -298,7 +329,7 @@ def _setup_planting_field(form, user):
     field.empty_label = "Ekim seçin"
 
 
-class ApplicationForm(forms.ModelForm):
+class ApplicationForm(DaisyFormMixin, forms.ModelForm):
     class Meta:
         model = Application
         fields = ["planting", "date", "kind", "item", "rate_kg_da", "quantity_kg", "amount_try", "note"]
@@ -312,7 +343,7 @@ class ApplicationForm(forms.ModelForm):
         _setup_planting_field(self, user)
 
 
-class HarvestForm(forms.ModelForm):
+class HarvestForm(DaisyFormMixin, forms.ModelForm):
     class Meta:
         model = Harvest
         fields = ["planting", "date", "kg_per_da", "total_kg", "moisture_pct", "price_per_kg", "revenue_try", "note"]
@@ -335,7 +366,7 @@ class HarvestForm(forms.ModelForm):
         return planting
 
 
-class CostForm(forms.ModelForm):
+class CostForm(DaisyFormMixin, forms.ModelForm):
     class Meta:
         model = Cost
         fields = ["planting", "date", "item", "unit", "quantity", "unit_price", "amount_try", "note"]
