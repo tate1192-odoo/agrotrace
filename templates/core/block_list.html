@@ -20,18 +20,18 @@
         <td><b>{{ b.name }}</b></td>
         <td>{{ b.direction|default:"—" }}</td>
         <td class="text-right">{{ b.parcel_count }}</td>
-        <td>{{ b.note }}</td>
-        <td class="text-right">
+        <td>{{ b.note|default:"—" }}</td>
+        <td class="text-right whitespace-nowrap">
           <div class="flex gap-1 justify-end items-center">
             <a class="link link-hover" href="{% url 'block_edit' b.pk %}">Düzenle</a>
-            <form method="post" action="{% url 'block_delete' b.pk %}" onsubmit="return confirm('Blok silinsin mi? Parseller bloksuz kalır.')">{% csrf_token %}
-              <button type="submit" class="btn btn-ghost btn-xs text-error">Sil</button>
+            <form method="post" action="{% url 'block_delete' b.pk %}" data-confirm="“{{ b.name }}” bloğunu silmek istediğinize emin misiniz? Parseller bloksuz kalır.">{% csrf_token %}
+              <button type="submit" class="btn btn-ghost btn-xs text-error" aria-label="Sil: {{ b.name }}">Sil</button>
             </form>
           </div>
         </td>
       </tr>
     {% empty %}
-      <tr><td colspan="5">Henüz blok yok. Sağ üstteki “＋ Yeni blok” ile ekle.</td></tr>
+      <tr><td colspan="5">Henüz blok yok. <a class="link link-primary" href="{% url 'block_new' %}">＋ Yeni blok</a> ile ekleyebilirsiniz.</td></tr>
     {% endfor %}
     </tbody>
   </table>

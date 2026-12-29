@@ -12,6 +12,21 @@ def q2(value):
     return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+UNIT_SYMBOLS = {
+    "kg": "kg",
+    "lt": "lt",
+    "da": "da",
+    "adet": "adet",
+    "saat": "saat",
+    "m3": "m³",
+}
+
+
+def unit_label(value):
+    """Canonical display symbol for an input unit code."""
+    return UNIT_SYMBOLS.get(value, value or "")
+
+
 def validate_season_date(planting, value, errors, field="date"):
     """Shared date rule for records attached to a planting."""
     if value is None:
@@ -445,6 +460,10 @@ class Norm(UserScopedModel):
     def __str__(self):
         return f"{self.year} · {self.crop} · {self.product}"
 
+    @property
+    def unit_display(self):
+        return unit_label(self.unit or (self.product.default_unit if self.product_id else ""))
+
     def clean(self):
         errors = {}
         if not self.product_id:
@@ -494,6 +513,10 @@ class Application(models.Model):
 
     def __str__(self):
         return f"{self.planting} · {self.product}"
+
+    @property
+    def unit_display(self):
+        return unit_label(self.unit or (self.product.default_unit if self.product_id else ""))
 
     def clean(self):
         errors = {}

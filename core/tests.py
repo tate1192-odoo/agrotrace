@@ -735,7 +735,7 @@ class ClimateWindowTests(TestCase):
         self.assertIsNone(response.context["window_station"])
         self.assertEqual(response.context["window"], [])
         self.assertIsNone(response.context["window_calibration"])
-        self.assertContains(response, "kalibre edilmiş iklim hücresi tanımlı değil")
+        self.assertContains(response, "uygun iklim hücresi tanımlı değil")
 
 
 class DefinitionCatalogueTests(TestCase):
@@ -1655,3 +1655,185 @@ class InputCatalogueTests(TestCase):
         self.assertEqual(rows["Test İlacı"]["quantity"], Decimal("5.0"))
         self.assertEqual(rows["Test İlacı"]["amount"], Decimal("1000.00"))
         self.assertEqual(response.context["total_amount"], Decimal("2000.00"))
+
+class Phase5UITests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("5550000120", "secret", name="YüzYirmi")
+        self.staff = User.objects.create_user(
+            "5550000121", "secret", name="YüzYirmiBir", is_staff=True, is_superuser=True
+        )
+        self.parcel = Parcel.objects.create(
+            user=self.user, cadastral_no="120/1", decare=Decimal("10.00"),
+            climate_cell="merkez",
+        )
+        self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.block = Block.objects.create(user=self.user, name="Kuzey Blok")
+        self.planting = Planting.objects.create(
+            parcel=self.parcel, year=2027, crop=self.crop,
+            planted_on=date(2027, 4, 1), harvested_on=date(2027, 8, 20),
+        )
+        self.product = get_product("DAP", InputItem.Kind.FERTILIZER)
+        Norm.objects.create(
+            user=self.user, year=2027, crop=self.crop, date=date(2027, 3, 1),
+            product=self.product, rate_per_da=Decimal("2"), unit="kg",
+            unit_price=Decimal("100"),
+        )
+        Application.objects.create(
+            planting=self.planting, date=date(2027, 5, 1),
+            product=self.product, rate_per_da=Decimal("2"), quantity=Decimal("20"),
+            unit="kg",
+        )
+        Harvest.objects.create(
+            planting=self.planting, date=date(2027, 8, 1),
+            kg_per_da=Decimal("100"), total_kg=Decimal("1000"),
+            moisture_pct=12.5, price_per_kg=Decimal("2"),
+            revenue_try=Decimal("2000"),
+        )
+        Cost.objects.create(
+            planting=self.planting, date=date(2027, 5, 10),
+            item="mazot", quantity=Decimal("5"), unit="lt",
+            unit_price=Decimal("25"), amount_try=Decimal("125.50"),
+        )
+
+    def test_records_have_single_tabbed_ui_actions_and_csv(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("record_list", args=["planting"]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Ekimler")
+        for label in ("Normlar", "Uygulamalar", "Hasatlar", "Maliyetler"):
+            self.assertContains(response, label)
+        self.assertContains(response, "Düzenle")
+        self.assertContains(response, "data-confirm=")
+        self.assertNotContains(response, "tabulator")
+        self.assertNotContains(response, 'id="kayitlar"')
+        self.assertEqual(
+            [item["kind"] for item in response.context["record_kinds"]],
+            ["planting", "norm", "application", "harvest", "cost"],
+        )
+        self.assertRedirects(
+            self.client.get(reverse("records")),
+            reverse("record_list", args=["planting"]),
+        )
+
+        csv_response = self.client.get(
+            reverse("record_list", args=["harvest"]), {"format": "csv"}
+        )
+        self.assertEqual(csv_response.status_code, 200)
+        self.assertTrue(csv_response["Content-Type"].startswith("text/csv"))
+        self.assertIn("agrotrace-harvest.csv", csv_response["Content-Disposition"])
+        body = csv_response.content.decode("utf-8-sig")
+        self.assertTrue(body.startswith("Yıl,Parsel,Ürün,Tarih"))
+        self.assertIn("01.08.2027", body)
+
+    def test_nav_is_list_driven_accessible_and_marks_active_page(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("dashboard"))
+        self.assertContains(response, 'id="mobile-menu"')
+        self.assertContains(response, 'aria-label="Mobil menü"')
+        self.assertContains(response, 'id="theme-toggle"')
+        self.assertContains(response, 'aria-label="Açık temaya geç"')
+        self.assertContains(response, 'data-theme="dark"')
+        self.assertEqual(
+            [item["label"] for item in response.context["nav_items"] if item["active"]],
+            ["Panel"],
+        )
+        self.assertContains(response, 'aria-current="page"')
+
+        blocks = self.client.get(reverse("blocks"))
+        self.assertEqual(
+            [item["label"] for item in blocks.context["nav_items"] if item["active"]],
+            ["Bloklar"],
+        )
+        records = self.client.get(reverse("record_list", args=["norm"]))
+        self.assertEqual(
+            [item["label"] for item in records.context["nav_items"] if item["active"]],
+            ["Kayıtlar"],
+        )
+
+        self.client.cookies["theme"] = "light"
+        light = self.client.get(reverse("dashboard"))
+        self.assertContains(light, 'data-theme="light"')
+        self.assertContains(light, 'aria-label="Koyu temaya geç"')
+
+    def test_forms_expose_accessible_errors_required_markers_and_confirm_dialog(self):
+        self.client.force_login(self.staff)
+        response = self.client.post(reverse("parcel_new"), {})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'role="alert"')
+        self.assertContains(response, 'id="id_cadastral_no_error"')
+        self.assertContains(response, 'aria-invalid="true"')
+        self.assertContains(response, 'aria-describedby="id_cadastral_no_error"')
+        self.assertContains(response, 'href="#id_cadastral_no"')
+        self.assertContains(response, "(zorunlu)")
+        self.assertContains(response, 'for="id_cadastral_no"')
+
+        planting_form = self.client.get(reverse("record_new", args=["planting"]))
+        self.assertContains(planting_form, "<legend")
+        self.assertContains(planting_form, "Gübreler")
+
+        crop_list = self.client.get(reverse("crops"))
+        self.assertContains(crop_list, 'id="confirm-dialog"')
+        self.assertContains(crop_list, 'aria-labelledby="confirm-title"')
+        self.assertContains(crop_list, "data-confirm-accept")
+        self.assertContains(crop_list, "data-confirm-cancel")
+        self.assertNotContains(crop_list, "onsubmit=")
+
+        self.client.force_login(self.user)
+        block_list = self.client.get(reverse("blocks"))
+        self.assertContains(block_list, "data-confirm=")
+
+        self.client.logout()
+        login = self.client.post(reverse("login"), {})
+        self.assertEqual(login.status_code, 200)
+        self.assertContains(login, 'aria-describedby="id_phone_error"')
+        self.assertContains(login, 'id="id_phone_error"')
+
+    def test_dates_money_and_units_are_formatted_consistently(self):
+        self.client.force_login(self.user)
+        harvests = self.client.get(reverse("record_list", args=["harvest"]))
+        self.assertContains(harvests, "01.08.2027")
+        self.assertContains(harvests, "2.000,00 TL")
+        self.assertNotContains(harvests, "2027-08-01")
+
+        edit = self.client.get(reverse("record_edit", args=["planting", self.planting.pk]))
+        self.assertContains(edit, "01.05.2027")
+        self.assertContains(edit, "125,50 TL")
+        self.assertContains(edit, "5,00 lt")
+
+        order = self.client.get(reverse("order_list"), {"year": 2027})
+        self.assertContains(order, "20,0 kg")
+        self.assertContains(order, "100,00 TL")
+        self.assertContains(order, "2.000,00 TL")
+
+        norm = self.client.get(reverse("record_list", args=["norm"]))
+        self.assertContains(norm, "01.03.2027")
+        self.assertContains(norm, "100,00 TL")
+        self.assertContains(norm, "Miktar/dönüm")
+
+    def test_dashboard_and_climate_copy_are_consistent_and_free_of_dev_jargon(self):
+        self.client.force_login(self.user)
+        dashboard = self.client.get(reverse("dashboard"))
+        for text in ("kalibre", "ERA5", "seed_climate", "prototip"):
+            self.assertNotContains(dashboard, text)
+        self.assertContains(dashboard, "kg/da karşılığı")
+        self.assertContains(dashboard, "Yazbaşı (mm)")
+        self.assertContains(dashboard, "Tüm ekimler")
+
+        DailyClimate.objects.create(
+            station="merkez", date=date(2026, 7, 20), rain_mm=5,
+        )
+        climate = self.client.get(reverse("climate"))
+        for text in ("kalibre", "ERA5", "seed_climate", "prototip"):
+            self.assertNotContains(climate, text)
+        self.assertContains(climate, "kg/da karşılığı")
+        self.assertContains(climate, "Yazbaşı (mm)")
+
+        empty = self.client.get(reverse("dashboard"))
+        self.assertContains(empty, "Verim penceresi")
+
+    def test_climate_empty_state_has_user_facing_guidance(self):
+        DailyClimate.objects.all().delete()
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("climate"))
+        self.assertContains(response, "Henüz iklim verisi yüklenmedi.")
+        self.assertNotContains(response, "seed_climate")

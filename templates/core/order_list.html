@@ -1,10 +1,11 @@
 {% extends "core/base.html" %}
+{% load agrotrace %}
 {% block title %}Sipariş listesi{% endblock %}
 {% block content %}
 <div class="flex items-end justify-between gap-3 flex-wrap mb-4">
   <div>
     <h1 class="text-2xl font-bold">Sipariş listesi</h1>
-    <p class="text-sm opacity-70">Ekilen dönüm × norm → alınacak miktar ve tutar.</p>
+    <p class="text-sm opacity-70">Ekilen dönüm × norm ile alınacak miktar ve tutar hesaplanır.</p>
   </div>
   {% if years %}
   <form method="get" class="flex items-end gap-2">
@@ -14,30 +15,43 @@
         {% for y in years %}<option value="{{ y }}" {% if selected == y %}selected{% endif %}>{{ y }}</option>{% endfor %}
       </select>
     </label>
+    <noscript><button class="btn btn-sm" type="submit">Göster</button></noscript>
   </form>
   {% endif %}
 </div>
 
 {% if not years %}
-  <div class="alert"><span>Henüz ekim veya norm kaydı yok. Önce <a class="link" href="{% url 'record_new' 'planting' %}">ekim</a> ve <a class="link" href="{% url 'record_new' 'norm' %}">norm</a> ekleyince liste burada çıkar.</span></div>
+  <div class="alert flex-wrap items-center justify-between gap-3">
+    <span>Henüz ekim veya norm kaydınız yok. Önce ekim ve norm ekleyin; sipariş listesi burada oluşur.</span>
+    <span class="flex gap-2 flex-wrap">
+      <a class="btn btn-outline btn-sm" href="{% url 'record_new' 'planting' %}">＋ Ekim</a>
+      <a class="btn btn-primary btn-sm" href="{% url 'record_new' 'norm' %}">＋ Norm</a>
+    </span>
+  </div>
 {% elif not rows %}
-  <div class="alert"><span>{{ selected }} için ekim + norm eşleşmesi yok. <a class="link" href="{% url 'record_list' 'planting' %}">Ekimler</a> · <a class="link" href="{% url 'record_list' 'norm' %}">Normlar</a></span></div>
+  <div class="alert flex-wrap items-center justify-between gap-3">
+    <span>{{ selected }} yılı için eşleşen ekim ve norm yok.</span>
+    <span class="flex gap-2 flex-wrap">
+      <a class="btn btn-outline btn-sm" href="{% url 'record_list' 'planting' %}">Ekimler</a>
+      <a class="btn btn-outline btn-sm" href="{% url 'record_list' 'norm' %}">Normlar</a>
+    </span>
+  </div>
 {% else %}
 <div class="flex flex-wrap gap-2 mb-3">
   <span class="badge badge-primary badge-lg">{{ selected }}</span>
   <span class="badge badge-ghost badge-lg">Kalem: {{ rows|length }}</span>
-  <span class="badge badge-success badge-lg">Toplam tutar: {{ total_amount|floatformat:"2" }} TL</span>
+  <span class="badge badge-success badge-lg">Toplam tutar: {{ total_amount|money }}</span>
 </div>
 <div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
   <table class="table table-zebra table-sm">
-    <thead><tr><th>Ürün</th><th>Tür</th><th>Kalem</th><th class="text-right">Parsel</th><th class="text-right">Dönüm</th><th class="text-right">Miktar</th><th class="text-right">TL/kg</th><th class="text-right">Tutar TL</th></tr></thead>
+    <thead><tr><th>Ürün</th><th>Tür</th><th>Kalem</th><th class="text-right">Parsel</th><th class="text-right">Dönüm</th><th class="text-right">Miktar</th><th class="text-right">Birim fiyat</th><th class="text-right">Tutar</th></tr></thead>
     <tbody>
     {% for s in rows %}
       <tr>
         <td><b>{{ s.crop }}</b></td><td>{{ s.kind }}</td><td>{{ s.item }}</td>
-        <td class="text-right">{{ s.parcel_count }}</td><td class="text-right">{{ s.decares|floatformat:"-2" }}</td>
-        <td class="text-right">{{ s.quantity|floatformat:"1" }} {{ s.unit }}</td><td class="text-right">{{ s.unit_price|floatformat:"2" }}</td>
-        <td class="text-right">{{ s.amount|floatformat:"2" }}</td>
+        <td class="text-right">{{ s.parcel_count }}</td><td class="text-right">{{ s.decares|floatformat:"-2g" }}</td>
+        <td class="text-right">{{ s.quantity|tr_num:"1" }} {{ s.unit }}</td><td class="text-right">{{ s.unit_price|money }}</td>
+        <td class="text-right">{{ s.amount|money }}</td>
       </tr>
     {% endfor %}
     </tbody>

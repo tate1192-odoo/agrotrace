@@ -9,55 +9,135 @@
 <link rel="stylesheet" href="{% static 'core/agrotrace.css' %}">
 </head>
 <body class="min-h-screen flex flex-col">
+<a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-box focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-content">İçeriğe geç</a>
 {% if user.is_authenticated %}
 <header class="bg-base-200 border-b border-base-300">
-  <div class="navbar mx-auto max-w-6xl px-4">
-    <div class="navbar-start">
-      <a class="btn btn-ghost text-xl font-bold text-primary" href="{% url 'dashboard' %}">AgroTrace</a>
+  <div class="mx-auto max-w-6xl px-4">
+    <div class="navbar min-h-12 px-0">
+      <div class="navbar-start gap-1">
+        <details class="relative lg:hidden" id="mobile-menu">
+          <summary class="btn btn-ghost btn-square" style="list-style:none" aria-label="Menüyü aç">☰</summary>
+          <nav class="menu absolute left-0 z-50 mt-1 w-60 rounded-box border border-base-300 bg-base-100 p-2 shadow-xl" aria-label="Mobil menü">
+            {% for item in nav_items %}
+            <a href="{{ item.url }}" class="btn btn-ghost btn-sm justify-start {% if item.active %}btn-active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a>
+            {% endfor %}
+          </nav>
+        </details>
+        <a class="btn btn-ghost px-2 text-xl font-bold text-primary" href="{% url 'dashboard' %}">AgroTrace</a>
+      </div>
+      <div class="navbar-end gap-1">
+        <span class="hidden sm:inline text-sm opacity-70">{{ user.name }}</span>
+        <button type="button" id="theme-toggle" class="btn btn-ghost btn-sm btn-square" aria-label="{% if theme == 'dark' %}Açık temaya geç{% else %}Koyu temaya geç{% endif %}" title="{% if theme == 'dark' %}Açık temaya geç{% else %}Koyu temaya geç{% endif %}">
+          <span aria-hidden="true">{% if theme == "dark" %}☀{% else %}☾{% endif %}</span>
+        </button>
+        <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn btn-ghost btn-sm" type="submit">Çıkış</button></form>
+      </div>
     </div>
-    <div class="navbar-end gap-2">
-      <span class="text-sm opacity-70">{{ user.name }}</span>
-      <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn btn-ghost btn-sm" type="submit">Çıkış</button></form>
-    </div>
+    <nav class="hidden lg:flex flex-wrap gap-1 pb-2" aria-label="Ana menü">
+      {% for item in nav_items %}
+      <a href="{{ item.url }}" class="btn btn-sm btn-ghost {% if item.active %}btn-active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a>
+      {% endfor %}
+    </nav>
   </div>
-  <nav class="mx-auto max-w-6xl px-4 pb-3 flex flex-wrap gap-1" aria-label="Ana menü">
-    <a href="{% url 'dashboard' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.url_name == 'dashboard' %}btn-active{% endif %}">Panel</a>
-    <a href="{% url 'parcels' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.url_name == 'parcels' %}btn-active{% endif %}">Parseller</a>
-    <a href="{% url 'crops' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.url_name == 'crops' or request.resolver_match.url_name == 'crop_new' or request.resolver_match.url_name == 'crop_edit' %}btn-active{% endif %}">Ürünler</a>
-    <a href="{% url 'record_list' 'planting' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.kwargs.kind == 'planting' %}btn-active{% endif %}">Ekimler</a>
-    <a href="{% url 'record_list' 'application' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.kwargs.kind == 'application' %}btn-active{% endif %}">Uygulamalar</a>
-    <a href="{% url 'record_list' 'harvest' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.kwargs.kind == 'harvest' %}btn-active{% endif %}">Hasatlar</a>
-    <a href="{% url 'record_list' 'cost' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.kwargs.kind == 'cost' %}btn-active{% endif %}">Maliyetler</a>
-    <a href="{% url 'record_list' 'norm' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.kwargs.kind == 'norm' %}btn-active{% endif %}">Normlar</a>
-    <a href="{% url 'records' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.url_name == 'records' %}btn-active{% endif %}">Kayıtlar</a>
-    <a href="{% url 'order_list' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.url_name == 'order_list' %}btn-active{% endif %}">Sipariş listesi</a>
-    <a href="{% url 'climate' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.url_name == 'climate' %}btn-active{% endif %}">İklim</a>
-    {% if user.is_staff %}<a href="/admin/" class="btn btn-sm btn-ghost">Yönetim</a>{% endif %}
-  </nav>
 </header>
 {% endif %}
-<main class="mx-auto w-full max-w-6xl flex-1 p-4">
+<main id="main-content" tabindex="-1" class="mx-auto w-full max-w-6xl flex-1 p-4">
 {% if messages %}
 <div class="space-y-2 mb-4">
-  {% for m in messages %}<div class="alert alert-soft {% if 'error' in m.tags %}alert-error{% elif 'success' in m.tags %}alert-success{% elif 'warning' in m.tags %}alert-warning{% else %}alert-info{% endif %}"><span>{{ m }}</span></div>{% endfor %}
+  {% for m in messages %}<div class="alert alert-soft {% if 'error' in m.tags %}alert-error{% elif 'success' in m.tags %}alert-success{% elif 'warning' in m.tags %}alert-warning{% else %}alert-info{% endif %}" role="{% if 'error' in m.tags or 'warning' in m.tags %}alert{% else %}status{% endif %}"><span>{{ m }}</span></div>{% endfor %}
 </div>
 {% endif %}
 {% block content %}{% endblock %}
 </main>
-<footer class="footer footer-center p-4 text-sm opacity-60">AgroTrace · prototip · {{ today|date:"j F Y" }}</footer>
-<button type="button" id="theme-toggle" class="theme-toggle btn btn-circle btn-ghost fixed bottom-4 right-4 shadow-lg border border-base-300 bg-base-100/90">
-  {% if theme == "dark" %}☀{% else %}☾{% endif %}
-</button>
+<footer class="footer footer-center p-4 text-sm opacity-60">AgroTrace · Tarla defteri · {{ today|date:"d.m.Y" }}</footer>
+
+<dialog id="confirm-dialog" class="modal" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+  <div class="modal-box max-w-md">
+    <h2 id="confirm-title" class="text-lg font-bold">Silme onayı</h2>
+    <p id="confirm-message" class="py-3 text-sm opacity-80"></p>
+    <div class="modal-action">
+      <button type="button" class="btn btn-ghost" data-confirm-cancel autofocus>Vazgeç</button>
+      <button type="button" class="btn btn-error" data-confirm-accept>Sil</button>
+    </div>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button aria-label="Kapat">kapat</button></form>
+</dialog>
+
 <script>
 (function () {
   var button = document.getElementById("theme-toggle");
-  if (!button) return;
-  button.addEventListener("click", function () {
-    var html = document.documentElement;
-    var next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
-    html.setAttribute("data-theme", next);
-    document.cookie = "theme=" + next + "; Max-Age=31536000; Path=/; SameSite=Lax";
-    button.textContent = next === "dark" ? "☀" : "☾";
+  if (button) {
+    var updateLabel = function (theme) {
+      var next = theme === "dark" ? "Açık temaya geç" : "Koyu temaya geç";
+      button.setAttribute("aria-label", next);
+      button.setAttribute("title", next);
+      var icon = button.querySelector("span");
+      if (icon) icon.textContent = theme === "dark" ? "☀" : "☾";
+    };
+    button.addEventListener("click", function () {
+      var html = document.documentElement;
+      var next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      html.setAttribute("data-theme", next);
+      document.cookie = "theme=" + next + "; Max-Age=31536000; Path=/; SameSite=Lax";
+      updateLabel(next);
+    });
+  }
+
+  var mobileMenu = document.getElementById("mobile-menu");
+  if (mobileMenu) {
+    document.addEventListener("click", function (event) {
+      if (mobileMenu.open && !mobileMenu.contains(event.target)) mobileMenu.open = false;
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && mobileMenu.open) {
+        mobileMenu.open = false;
+        var summary = mobileMenu.querySelector("summary");
+        if (summary) summary.focus();
+      }
+    });
+    mobileMenu.querySelectorAll("a").forEach(function (link) {
+      link.addEventListener("click", function () {
+        mobileMenu.open = false;
+      });
+    });
+  }
+
+  var dialog = document.getElementById("confirm-dialog");
+  var forms = document.querySelectorAll("form[data-confirm]");
+  if (!dialog || typeof dialog.showModal !== "function") {
+    forms.forEach(function (form) {
+      form.addEventListener("submit", function (event) {
+        if (!window.confirm(form.getAttribute("data-confirm"))) event.preventDefault();
+      });
+    });
+    return;
+  }
+  var pendingForm = null;
+  var opener = null;
+  var message = document.getElementById("confirm-message");
+  document.addEventListener("submit", function (event) {
+    var form = event.target.closest("form[data-confirm]");
+    if (!form || form.dataset.confirmed === "1") return;
+    event.preventDefault();
+    pendingForm = form;
+    opener = event.target.querySelector("button[type=submit]") || event.target;
+    message.textContent = form.getAttribute("data-confirm");
+    dialog.showModal();
+  });
+  document.querySelector("[data-confirm-cancel]").addEventListener("click", function () {
+    dialog.close("cancel");
+  });
+  document.querySelector("[data-confirm-accept]").addEventListener("click", function () {
+    if (!pendingForm) return;
+    var form = pendingForm;
+    pendingForm = null;
+    dialog.close("accept");
+    form.submit();
+  });
+  dialog.addEventListener("close", function () {
+    pendingForm = null;
+    if (opener && typeof opener.focus === "function") opener.focus();
+    opener = null;
   });
 })();
 </script>

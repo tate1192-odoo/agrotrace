@@ -1,11 +1,32 @@
-{% if form.non_field_errors %}<div class="alert alert-error mb-3" role="alert"><span>{{ form.non_field_errors|striptags }}</span></div>{% endif %}
+{% if form.errors %}
+<div class="alert alert-error mb-3" role="alert">
+  <div>
+    <p class="font-semibold">Formda düzeltilmesi gereken alanlar var.</p>
+    <ul class="list-disc pl-5">
+      {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
+      {% for field in form %}{% for error in field.errors %}
+      <li><a class="link" href="#{% if field.use_fieldset %}{{ field.auto_id }}_0{% else %}{{ field.id_for_label }}{% endif %}">{{ field.label }}: {{ error }}</a></li>
+      {% endfor %}{% endfor %}
+    </ul>
+  </div>
+</div>
+{% endif %}
 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
   {% for f in form %}
-  <fieldset class="fieldset w-full {% if f.name == 'note' or f.name == 'notes' or f.name == 'planting' or f.name == 'fertilizers' %}md:col-span-2{% endif %}">
-    <label class="label pb-1 font-medium" for="{{ f.id_for_label }}">{{ f.label }}{% if f.field.required %} <span class="text-error" aria-hidden="true">*</span>{% endif %}</label>
+  {% if f.use_fieldset %}
+  <fieldset class="fieldset w-full {% if f.name == 'note' or f.name == 'notes' or f.name == 'planting' or f.name == 'fertilizers' %}md:col-span-2{% endif %}"{% if f.help_text or f.errors %} aria-describedby="{% if f.help_text %}{{ f.auto_id }}_helptext{% endif %}{% if f.help_text and f.errors %} {% endif %}{% if f.errors %}{{ f.auto_id }}_error{% endif %}"{% endif %}>
+    <legend class="label pb-1 font-medium">{{ f.label }}{% if f.field.required %} <span class="text-error" aria-hidden="true">*</span><span class="sr-only"> (zorunlu)</span>{% endif %}</legend>
     {{ f }}
-    {% if f.help_text %}<p class="label pt-1 opacity-70">{{ f.help_text }}</p>{% endif %}
-    {% if f.errors %}<p class="label pt-1 text-error" role="alert">{{ f.errors|striptags }}</p>{% endif %}
+    {% if f.help_text %}<p id="{{ f.auto_id }}_helptext" class="label pt-1 opacity-70">{{ f.help_text }}</p>{% endif %}
+    {% if f.errors %}<p id="{{ f.auto_id }}_error" class="label pt-1 text-error" role="alert">{% for error in f.errors %}{{ error }}{% if not forloop.last %} {% endif %}{% endfor %}</p>{% endif %}
   </fieldset>
+  {% else %}
+  <div class="fieldset w-full {% if f.name == 'note' or f.name == 'notes' or f.name == 'planting' or f.name == 'fertilizers' %}md:col-span-2{% endif %}">
+    <label class="label pb-1 font-medium" for="{{ f.id_for_label }}">{{ f.label }}{% if f.field.required %} <span class="text-error" aria-hidden="true">*</span><span class="sr-only"> (zorunlu)</span>{% endif %}</label>
+    {{ f }}
+    {% if f.help_text %}<p id="{{ f.auto_id }}_helptext" class="label pt-1 opacity-70">{{ f.help_text }}</p>{% endif %}
+    {% if f.errors %}<p id="{{ f.auto_id }}_error" class="label pt-1 text-error" role="alert">{% for error in f.errors %}{{ error }}{% if not forloop.last %} {% endif %}{% endfor %}</p>{% endif %}
+  </div>
+  {% endif %}
   {% endfor %}
 </div>

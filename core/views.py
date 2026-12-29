@@ -1,3 +1,4 @@
+import csv
 from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -8,7 +9,7 @@ from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Count, Max, Min, Prefetch, ProtectedError, Q, Sum
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -21,7 +22,7 @@ from .forms import (
 )
 from .models import (
     Application, Block, Cost, Crop, DailyClimate, Harvest, HourlySoilClimate,
-    Norm, Parcel, Planting,
+    Norm, Parcel, Planting, unit_label,
 )
 
 def login_view(request):
@@ -283,7 +284,7 @@ def order_list(request):
                 "crop": norm.crop,
                 "kind": norm.product.get_kind_display(),
                 "item": norm.product.name,
-                "unit": norm.unit or norm.product.default_unit,
+                "unit": unit_label(norm.unit or norm.product.default_unit),
                 "parcel_count": len(crop_plantings),
                 "decares": decares.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
                 "quantity": quantity.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP),
@@ -299,7 +300,11 @@ def order_list(request):
 
 
 def _date(value):
-    return value.isoformat() if value else ""
+    return value.strftime("%d.%m.%Y") if value else ""
+
+
+def _unit(value):
+    return unit_label(value)
 
 
 RECORD_KINDS = {
@@ -311,14 +316,14 @@ RECORD_KINDS = {
         "list": lambda user: Planting.objects.filter(parcel__user=user).select_related("parcel", "parcel__locality", "crop").prefetch_related("fertilizers").order_by("-year", "parcel__cadastral_no"),
         "lookup": lambda user: {"parcel__user": user},
         "columns": [
-            ("Yıl", lambda o: o.year, True),
-            ("Parsel", lambda o: f"{o.parcel.cadastral_no} · {o.parcel.locality}", False),
-            ("Ürün", lambda o: o.crop, False),
-            ("Gübreler", lambda o: ", ".join(f.name for f in o.fertilizers.all()), False),
-            ("Dönüm", lambda o: o.parcel.decare, True),
-            ("Ekim", lambda o: _date(o.planted_on), False),
-            ("Hasat", lambda o: _date(o.harvested_on), False),
-            ("Durum", lambda o: o.get_status_display(), False),
+            ("Yıl", lambda o: o.year, True, "int"),
+            ("Parsel", lambda o: f"{o.parcel.cadastral_no} · {o.parcel.locality}", False, "text"),
+            ("Ürün", lambda o: o.crop, False, "text"),
+            ("Gübreler", lambda o: ", ".join(f.name for f in o.fertilizers.all()), False, "text"),
+            ("Dönüm", lambda o: o.parcel.decare, True, "area"),
+            ("Ekim", lambda o: _date(o.planted_on), False, "text"),
+            ("Hasat", lambda o: _date(o.harvested_on), False, "text"),
+            ("Durum", lambda o: o.get_status_display(), False, "text"),
         ],
     },
     "norm": {
@@ -329,15 +334,15 @@ RECORD_KINDS = {
         "list": lambda user: Norm.objects.filter(user=user).select_related("crop", "product").order_by("-year", "crop__name", "date", "product__kind", "product__name"),
         "lookup": lambda user: {"user": user},
         "columns": [
-            ("Yıl", lambda o: o.year, True),
-            ("Ürün", lambda o: o.crop, False),
-            ("Tarih", lambda o: _date(o.date), False),
-            ("Girdi", lambda o: o.product.name, False),
-            ("Tür", lambda o: o.product.get_kind_display(), False),
-            ("Miktar/dönüm", lambda o: o.rate_per_da, True),
-            ("Birim", lambda o: o.unit, False),
-            ("Fiyat TL", lambda o: o.unit_price, True),
-            ("Not", lambda o: o.note, False),
+            ("Yıl", lambda o: o.year, True, "int"),
+            ("Ürün", lambda o: o.crop, False, "text"),
+            ("Tarih", lambda o: _date(o.date), False, "text"),
+            ("Girdi", lambda o: o.product.name, False, "text"),
+            ("Tür", lambda o: o.product.get_kind_display(), False, "text"),
+            ("Miktar/dönüm", lambda o: o.rate_per_da, True, "num2"),
+            ("Birim", lambda o: _unit(o.unit or o.product.default_unit), False, "text"),
+            ("Fiyat TL", lambda o: o.unit_price, True, "money"),
+            ("Not", lambda o: o.note, False, "text"),
         ],
     },
     "application": {
@@ -348,16 +353,16 @@ RECORD_KINDS = {
         "list": lambda user: Application.objects.filter(planting__parcel__user=user).select_related("planting__parcel", "planting__parcel__locality", "planting__crop", "product").order_by("-date", "-id"),
         "lookup": lambda user: {"planting__parcel__user": user},
         "columns": [
-            ("Yıl", lambda o: o.planting.year, True),
-            ("Parsel", lambda o: f"{o.planting.parcel.cadastral_no} · {o.planting.parcel.locality}", False),
-            ("Ürün", lambda o: o.planting.crop, False),
-            ("Tarih", lambda o: _date(o.date), False),
-            ("Tür", lambda o: o.product.get_kind_display(), False),
-            ("Girdi", lambda o: o.product.name, False),
-            ("Doz/dönüm", lambda o: o.rate_per_da, True),
-            ("Miktar", lambda o: o.quantity, True),
-            ("Birim", lambda o: o.unit, False),
-            ("Not", lambda o: o.note, False),
+            ("Yıl", lambda o: o.planting.year, True, "int"),
+            ("Parsel", lambda o: f"{o.planting.parcel.cadastral_no} · {o.planting.parcel.locality}", False, "text"),
+            ("Ürün", lambda o: o.planting.crop, False, "text"),
+            ("Tarih", lambda o: _date(o.date), False, "text"),
+            ("Tür", lambda o: o.product.get_kind_display(), False, "text"),
+            ("Girdi", lambda o: o.product.name, False, "text"),
+            ("Doz/dönüm", lambda o: o.rate_per_da, True, "num2"),
+            ("Miktar", lambda o: o.quantity, True, "num2"),
+            ("Birim", lambda o: _unit(o.unit or o.product.default_unit), False, "text"),
+            ("Not", lambda o: o.note, False, "text"),
         ],
     },
     "harvest": {
@@ -368,16 +373,16 @@ RECORD_KINDS = {
         "list": lambda user: Harvest.objects.filter(planting__parcel__user=user).select_related("planting__parcel", "planting__parcel__locality", "planting__crop").order_by("-date", "-id"),
         "lookup": lambda user: {"planting__parcel__user": user},
         "columns": [
-            ("Yıl", lambda o: o.planting.year, True),
-            ("Parsel", lambda o: f"{o.planting.parcel.cadastral_no} · {o.planting.parcel.locality}", False),
-            ("Ürün", lambda o: o.planting.crop, False),
-            ("Tarih", lambda o: _date(o.date), False),
-            ("kg/da", lambda o: o.kg_per_da, True),
-            ("Toplam kg", lambda o: o.total_kg, True),
-            ("Nem %", lambda o: o.moisture_pct, True),
-            ("TL/kg", lambda o: o.price_per_kg, True),
-            ("Gelir TL", lambda o: o.revenue_try, True),
-            ("Not", lambda o: o.note, False),
+            ("Yıl", lambda o: o.planting.year, True, "int"),
+            ("Parsel", lambda o: f"{o.planting.parcel.cadastral_no} · {o.planting.parcel.locality}", False, "text"),
+            ("Ürün", lambda o: o.planting.crop, False, "text"),
+            ("Tarih", lambda o: _date(o.date), False, "text"),
+            ("kg/da", lambda o: o.kg_per_da, True, "num2"),
+            ("Toplam kg", lambda o: o.total_kg, True, "num2"),
+            ("Nem %", lambda o: o.moisture_pct, True, "num1"),
+            ("TL/kg", lambda o: o.price_per_kg, True, "money"),
+            ("Gelir TL", lambda o: o.revenue_try, True, "money"),
+            ("Not", lambda o: o.note, False, "text"),
         ],
     },
     "cost": {
@@ -388,20 +393,19 @@ RECORD_KINDS = {
         "list": lambda user: Cost.objects.filter(planting__parcel__user=user).select_related("planting__parcel", "planting__parcel__locality", "planting__crop").order_by("-date", "-id"),
         "lookup": lambda user: {"planting__parcel__user": user},
         "columns": [
-            ("Yıl", lambda o: o.planting.year, True),
-            ("Parsel", lambda o: f"{o.planting.parcel.cadastral_no} · {o.planting.parcel.locality}", False),
-            ("Ürün", lambda o: o.planting.crop, False),
-            ("Tarih", lambda o: _date(o.date), False),
-            ("Kalem", lambda o: o.item, False),
-            ("Birim", lambda o: o.unit, False),
-            ("Miktar", lambda o: o.quantity, True),
-            ("Birim fiyat", lambda o: o.unit_price, True),
-            ("Tutar TL", lambda o: o.amount_try, True),
-            ("Not", lambda o: o.note, False),
+            ("Yıl", lambda o: o.planting.year, True, "int"),
+            ("Parsel", lambda o: f"{o.planting.parcel.cadastral_no} · {o.planting.parcel.locality}", False, "text"),
+            ("Ürün", lambda o: o.planting.crop, False, "text"),
+            ("Tarih", lambda o: _date(o.date), False, "text"),
+            ("Kalem", lambda o: o.item, False, "text"),
+            ("Birim", lambda o: o.unit, False, "text"),
+            ("Miktar", lambda o: o.quantity, True, "num2"),
+            ("Birim fiyat", lambda o: o.unit_price, True, "money"),
+            ("Tutar TL", lambda o: o.amount_try, True, "money"),
+            ("Not", lambda o: o.note, False, "text"),
         ],
     },
 }
-
 
 def _kind_config(kind):
     config = RECORD_KINDS.get(kind)
@@ -423,20 +427,45 @@ def _save_record(config, form, user):
 @login_required
 def record_list(request, kind):
     config = _kind_config(kind)
-    columns = [{"label": label, "right": right} for label, _, right in config["columns"]]
+    columns = [
+        {"label": label, "right": right, "fmt": fmt}
+        for label, _, right, fmt in config["columns"]
+    ]
     rows = []
     for obj in config["list"](request.user):
         cells = [
-            {"value": getter(obj) if callable(getter) else getattr(obj, getter), "right": right}
-            for _, getter, right in config["columns"]
+            {
+                "value": getter(obj) if callable(getter) else getattr(obj, getter),
+                "right": right,
+                "fmt": fmt,
+            }
+            for _, getter, right, fmt in config["columns"]
         ]
         rows.append({"pk": obj.pk, "cells": cells})
+
+    if request.GET.get("format") == "csv":
+        response = HttpResponse(content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = f'attachment; filename="agrotrace-{kind}.csv"'
+        response.write("\ufeff")
+        writer = csv.writer(response)
+        writer.writerow([column["label"] for column in columns])
+        for row in rows:
+            writer.writerow([
+                "" if cell["value"] is None else cell["value"]
+                for cell in row["cells"]
+            ])
+        return response
+
     return render(request, "core/record_list.html", {
         "kind": kind,
         "plural": config["plural"],
         "singular": config["singular"],
         "columns": columns,
         "rows": rows,
+        "record_kinds": [
+            {"kind": key, "plural": value["plural"], "singular": value["singular"]}
+            for key, value in RECORD_KINDS.items()
+        ],
     })
 
 
@@ -472,6 +501,7 @@ def _record_form_context(request, kind, config, form, is_new, related=None):
         "plural": config["plural"],
         "is_new": is_new,
         "crop_missing": "crop" in form.fields and not Crop.objects.exists(),
+        "can_manage_crops": request.user.is_staff,
         "related": related,
         "planting_relations": _planting_relation_props(form, is_new) if kind == "planting" else None,
     }
@@ -558,7 +588,8 @@ def record_delete(request, kind, pk):
 
 @login_required
 def records(request):
-    return render(request, "core/records.html")
+    """Old combined table URL now opens the shared record list."""
+    return redirect("record_list", kind="planting")
 
 
 def _api_number(value):
@@ -695,10 +726,15 @@ def climate(request):
         if station is None and station_names:
             station = station_names[0]
     calibration = climate_data.CALIBRATIONS.get(station)
+    current = next((row for row in stations if row["station"] == station), None)
     return render(request, "core/climate.html", {
         "stations": stations,
         "station": station,
-        "hourly_count": HourlySoilClimate.objects.count(),
+        "station_info": current,
+        "hourly_count": (
+            HourlySoilClimate.objects.filter(station=station).count()
+            if station else 0
+        ),
         "window": climate_data.climate_window(station, 15),
         "calibration": calibration,
         "calibrated_stations": list(climate_data.CALIBRATIONS),
