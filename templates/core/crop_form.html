@@ -1,0 +1,19 @@
+{% extends "core/base.html" %}
+{% block title %}{% if crop %}Ürünü düzenle{% else %}Yeni ürün{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{% if crop %}{{ crop.name }} · düzenle{% else %}Yeni ürün{% endif %}</h1>
+  </div>
+  <a class="outline-button" href="{% url 'crops' %}">← Ürünler</a>
+</div>
+
+<form method="post" class="form-card" novalidate>
+  {% csrf_token %}
+  {% include "core/_form_fields.html" %}
+  <div class="form-actions">
+    <button type="submit" class="button">Kaydet</button>
+    <a class="outline-button" href="{% url 'crops' %}">Vazgeç</a>
+  </div>
+</form>
+{% endblock %}

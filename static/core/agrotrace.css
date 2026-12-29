@@ -183,3 +183,18 @@ tfoot th { background: var(--surface-top); border-top: 1px solid var(--border); 
 .actions { white-space: nowrap; }
 .actions form { display: inline; margin: 0; }
 .link-btn { background: none; border: 0; color: var(--danger); cursor: pointer; padding: 0 0 0 8px; font-size: 14px; text-decoration: underline; }
+/* ---------- Odoo-style related/readonly info and relation blocks ---------- */
+.notice { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--primary); border-radius: 8px; padding: 9px 12px; font-size: 14px; margin-bottom: 12px; }
+.field-help { color: var(--muted); font-size: 12px; }
+.muted-note { color: var(--muted); font-size: 13px; padding-left: 8px; }
+.relation-info { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.relation-item { display: flex; align-items: baseline; gap: 8px; background: var(--surface-top); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; min-width: 150px; }
+.relation-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .3px; }
+.relation-value { font-size: 18px; font-weight: 700; }
+.relation-note { font-size: 12px; color: var(--muted); }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.related-section { margin-top: 26px; }
+.related-block { margin-top: 16px; }
+.related-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.related-head h3 { font-size: 15px; margin: 0; }
+.empty-small { color: var(--muted); background: var(--surface); border: 1px dashed var(--border); border-radius: 8px; padding: 10px 12px; margin: 0; font-size: 14px; }

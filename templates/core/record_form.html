@@ -1,4 +1,5 @@
 {% extends "core/base.html" %}
+{% load static %}
 {% block title %}{% if is_new %}Yeni {{ singular|lower }}{% else %}{{ singular }} düzenle{% endif %}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -6,21 +7,116 @@
   <a class="outline-button" href="{% url 'record_list' kind %}">← {{ plural }}</a>
 </div>
 
+{% if crop_missing %}
+<div class="notice">Henüz ürün yok. Ekim veya norm kaydı için önce <a href="{% url 'crop_new' %}">ürün ekle</a>.</div>
+{% endif %}
+
 <form method="post" class="form-card" novalidate>
   {% csrf_token %}
-  {% if form.non_field_errors %}<div class="error-box">{{ form.non_field_errors|striptags }}</div>{% endif %}
-  <div class="form-grid">
-    {% for f in form %}
-    <div class="field {% if f.name == 'note' or f.name == 'planting' %}field-wide{% endif %}">
-      <label for="{{ f.id_for_label }}">{{ f.label }}</label>
-      {{ f }}
-      {% if f.errors %}<div class="field-error">{{ f.errors|striptags }}</div>{% endif %}
-    </div>
-    {% endfor %}
-  </div>
+  {% if kind == 'planting' %}
+  <div id="planting-relations"></div>
+  {% endif %}
+  {% include "core/_form_fields.html" %}
   <div class="form-actions">
     <button type="submit" class="button">Kaydet</button>
     <a class="outline-button" href="{% url 'record_list' kind %}">Vazgeç</a>
   </div>
 </form>
+
+{% if related %}
+<section class="section related-section">
+  <h2>İlişkili kayıtlar</h2>
+  <p class="hint">Bu ekime bağlı uygulama, hasat ve maliyet kayıtları.</p>
+
+  <div class="related-block">
+    <div class="related-head">
+      <h3>Uygulamalar ({{ related.applications|length }})</h3>
+      <a class="outline-button" href="{% url 'record_new' 'application' %}?planting={{ form.instance.pk }}">＋ Uygulama</a>
+    </div>
+    {% if related.applications %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Tarih</th><th>Tür</th><th>Kalem</th><th class="right">Miktar kg</th><th class="right">Tutar TL</th><th></th></tr></thead>
+        <tbody>
+        {% for a in related.applications %}
+          <tr>
+            <td>{{ a.date|date:"Y-m-d"|default:"—" }}</td>
+            <td>{{ a.get_kind_display }}</td>
+            <td>{{ a.item|default:"—" }}</td>
+            <td class="right">{{ a.quantity_kg|default_if_none:"" }}</td>
+            <td class="right">{{ a.amount_try|default_if_none:"" }}</td>
+            <td class="right actions"><a href="{% url 'record_edit' 'application' a.pk %}">Düzenle</a></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="empty-small">Henüz uygulama yok.</p>
+    {% endif %}
+  </div>
+
+  <div class="related-block">
+    <div class="related-head">
+      <h3>Hasatlar ({{ related.harvests|length }})</h3>
+      <a class="outline-button" href="{% url 'record_new' 'harvest' %}?planting={{ form.instance.pk }}">＋ Hasat</a>
+    </div>
+    {% if related.harvests %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Tarih</th><th class="right">kg/da</th><th class="right">Toplam kg</th><th class="right">Gelir TL</th><th></th></tr></thead>
+        <tbody>
+        {% for h in related.harvests %}
+          <tr>
+            <td>{{ h.date|date:"Y-m-d"|default:"—" }}</td>
+            <td class="right">{{ h.kg_per_da|default_if_none:"" }}</td>
+            <td class="right">{{ h.total_kg|default_if_none:"" }}</td>
+            <td class="right">{{ h.revenue_try|default_if_none:"" }}</td>
+            <td class="right actions"><a href="{% url 'record_edit' 'harvest' h.pk %}">Düzenle</a></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="empty-small">Henüz hasat kaydı yok.</p>
+    {% endif %}
+  </div>
+
+  <div class="related-block">
+    <div class="related-head">
+      <h3>Maliyetler ({{ related.costs|length }})</h3>
+      <a class="outline-button" href="{% url 'record_new' 'cost' %}?planting={{ form.instance.pk }}">＋ Maliyet</a>
+    </div>
+    {% if related.costs %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Tarih</th><th>Kalem</th><th>Miktar</th><th class="right">Tutar TL</th><th></th></tr></thead>
+        <tbody>
+        {% for c in related.costs %}
+          <tr>
+            <td>{{ c.date|date:"Y-m-d"|default:"—" }}</td>
+            <td>{{ c.item }}</td>
+            <td>{{ c.quantity|default_if_none:"" }} {{ c.unit }}</td>
+            <td class="right">{{ c.amount_try|default_if_none:"" }}</td>
+            <td class="right actions"><a href="{% url 'record_edit' 'cost' c.pk %}">Düzenle</a></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="empty-small">Henüz maliyet kaydı yok.</p>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+{% if kind == 'planting' %}
+{{ planting_relations|json_script:"planting-relations-props" }}
+<script src="{% static 'core/vendor/owl.js' %}"></script>
+<script src="{% static 'core/js/agrotrace.js' %}"></script>
+{% endif %}
 {% endblock %}

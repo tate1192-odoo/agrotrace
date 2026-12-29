@@ -17,9 +17,9 @@
 </div>
 
 {% if not years %}
-  <p class="empty">Henüz yıl kaydı yok. Yönetim panelinden ekim ve norm ekleyince liste burada çıkar.</p>
+  <p class="empty">Henüz ekim veya norm kaydı yok. Önce <a href="{% url 'record_new' 'planting' %}">ekim</a> ve <a href="{% url 'record_new' 'norm' %}">norm</a> ekleyince liste burada çıkar.</p>
 {% elif not rows %}
-  <p class="empty">{{ selected }} için ekim + norm eşleşmesi yok.</p>
+  <p class="empty">{{ selected }} için ekim + norm eşleşmesi yok. <a href="{% url 'record_list' 'planting' %}">Ekimler</a> · <a href="{% url 'record_list' 'norm' %}">Normlar</a></p>
 {% else %}
 <div class="summary-row">
   <span><b>{{ selected }}</b></span>

@@ -1,6 +1,5 @@
 from django import forms
-from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import transaction
+from django.utils import timezone
 
 from .models import (
     Application, Block, Cost, Crop, Harvest, Norm, Parcel, Planting,
@@ -34,6 +33,60 @@ class LoginForm(forms.Form):
         return clean_phone(self.cleaned_data["phone"])
 
 
+class CropForm(forms.ModelForm):
+    class Meta:
+        model = Crop
+        fields = ["name"]
+        labels = {"name": "Ürün adı"}
+        widgets = {
+            "name": forms.TextInput(attrs={"placeholder": "örn. nohut", "autofocus": True}),
+        }
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+
+    def clean_name(self):
+        name = normalize_crop_name(self.cleaned_data.get("name"))
+        if not name:
+            raise forms.ValidationError("Ürün adı zorunlu.")
+        if self.user is not None:
+            qs = Crop.objects.filter(user=self.user, name=name)
+            if self.instance and self.instance.pk:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise forms.ValidationError("Bu ürün zaten kayıtlı.")
+        return name
+
+
+class BlockForm(forms.ModelForm):
+    class Meta:
+        model = Block
+        fields = ["name", "direction", "note"]
+        labels = {"name": "Blok adı", "direction": "Yön / konum", "note": "Not"}
+        widgets = {
+            "name": forms.TextInput(attrs={"placeholder": "örn. Pazarsu", "autofocus": True}),
+            "direction": forms.TextInput(attrs={"placeholder": "örn. kuzeydoğu"}),
+            "note": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+
+    def clean_name(self):
+        name = (self.cleaned_data.get("name") or "").strip()
+        if not name:
+            raise forms.ValidationError("Blok adı zorunlu.")
+        if self.user is not None:
+            qs = Block.objects.filter(user=self.user, name__iexact=name)
+            if self.instance and self.instance.pk:
+                qs = qs.exclude(pk=self.instance.pk)
+            if qs.exists():
+                raise forms.ValidationError("Bu blok adı zaten kayıtlı.")
+        return name
+
+
 class ParcelForm(forms.ModelForm):
     class Meta:
         model = Parcel
@@ -61,8 +114,11 @@ class ParcelForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.user = user
         self.fields["block"].required = False
+        self.fields["block"].empty_label = "Blok yok (isteğe bağlı)"
         if user is not None:
             self.fields["block"].queryset = Block.objects.filter(user=user)
+        else:
+            self.fields["block"].queryset = Block.objects.none()
 
     def clean_cadastral_no(self):
         cadastral_no = (self.cleaned_data.get("cadastral_no") or "").strip()
@@ -75,105 +131,78 @@ class ParcelForm(forms.ModelForm):
         return cadastral_no
 
 
-class CropFormMixin:
-    """Per-user crop FK select plus an optional "yeni ürün" name that creates the crop on save."""
+class CropChoiceMixin:
+    """Restrict crop dropdown to the signed-in user's crop catalogue."""
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.user = user
-        self.fields["crop"].required = False
-        if user is not None:
-            self.fields["crop"].queryset = Crop.objects.filter(user=user)
-        self.fields["new_crop"] = forms.CharField(
-            label="Yeni ürün",
-            max_length=60,
-            required=False,
-            help_text="Listede yoksa ürün adını yaz; kayıtla birlikte ürüne eklenir.",
-            widget=forms.TextInput(attrs={"placeholder": "örn. nohut"}),
-        )
-        order = []
-        for name in self.fields:
-            if name == "new_crop":
-                continue
-            order.append(name)
-            if name == "crop":
-                order.append("new_crop")
-        self.order_fields(order)
-
-    def clean_crop(self):
-        self._new_crop_resolved = False
-        crop = self.cleaned_data.get("crop")
-        if crop is not None:
-            return crop
-        new_name = normalize_crop_name(self.data.get("new_crop") or "")
-        if new_name and self.user is not None:
-            self._new_crop_resolved = True
-            # Reuse an existing crop row when the typed name matches one, so
-            # uniqueness checks see the real row. Otherwise keep validation
-            # side-effect free; save() creates the Crop after validation.
-            existing = Crop.objects.filter(user=self.user, name=new_name).first()
-            if existing is not None:
-                return existing
-            return Crop(user=self.user, name=new_name)
-        return crop
-
-    def _get_validation_exclusions(self):
-        exclude = super()._get_validation_exclusions()
-        crop = self.cleaned_data.get("crop") if hasattr(self, "cleaned_data") else None
-        if getattr(self, "_new_crop_resolved", False) and crop is not None and crop.pk is None:
-            exclude.add("crop")
-        return exclude
-
-    def clean(self):
-        cleaned_data = super().clean()
-        new_name = normalize_crop_name(cleaned_data.get("new_crop") or "")
-        crop = cleaned_data.get("crop")
-        if new_name and crop is not None and not getattr(self, "_new_crop_resolved", False):
-            self.add_error("new_crop", "Ürün seçtiniz; yeni ürün alanını boş bırakın.")
-        elif new_name:
-            if self.user is None:
-                self.add_error("new_crop", "Yeni ürün eklemek için kullanıcı gerekli.")
-            else:
-                cleaned_data["new_crop"] = new_name
-        elif crop is None:
-            self.add_error("crop", "Ürün seçin ya da yeni ürün adı yazın.")
-        return cleaned_data
-
-    def save(self, commit=True):
-        """Create a new crop only when the parent form is actually saved."""
-        with transaction.atomic():
-            obj = super().save(commit=False)
-            new_name = self.cleaned_data.get("new_crop") or ""
-            if new_name:
-                if self.user is None:
-                    raise DjangoValidationError("Yeni ürün eklemek için kullanıcı gerekli.")
-                crop, _ = Crop.objects.get_or_create(user=self.user, name=new_name)
-                obj.crop = crop
-            if commit:
-                obj.save()
-                self.save_m2m()
-        return obj
+        field = self.fields.get("crop")
+        if field is not None:
+            field.queryset = Crop.objects.filter(user=user) if user is not None else Crop.objects.none()
+            field.empty_label = "Ürün seçin"
 
 
-class PlantingForm(CropFormMixin, forms.ModelForm):
+class PlantingForm(CropChoiceMixin, forms.ModelForm):
     class Meta:
         model = Planting
-        fields = ["parcel", "year", "crop", "variety", "decare", "planted_on", "harvested_on", "status", "note"]
+        fields = ["parcel", "crop", "planted_on", "harvested_on", "status", "note"]
+        labels = {
+            "parcel": "Parsel",
+            "crop": "Ürün",
+            "planted_on": "Ekim tarihi",
+            "harvested_on": "Hasat tarihi",
+            "status": "Durum",
+            "note": "Not",
+        }
         widgets = {
             "planted_on": forms.DateInput(attrs={"type": "date"}),
             "harvested_on": forms.DateInput(attrs={"type": "date"}),
+            "note": forms.Textarea(attrs={"rows": 2, "placeholder": "İsteğe bağlı not"}),
         }
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, user=user, **kwargs)
         if user is not None:
-            self.fields["parcel"].queryset = Parcel.objects.filter(user=user)
+            self.fields["parcel"].queryset = Parcel.objects.filter(user=user).order_by("locality", "cadastral_no")
+        else:
+            self.fields["parcel"].queryset = Parcel.objects.none()
+        self.fields["parcel"].empty_label = "Parsel seçin"
+        self.fields["planted_on"].help_text = "Yıl, ekim tarihinin yılından otomatik alınır."
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if self.instance.pk:
+            year = self.instance.year
+        else:
+            planted_on = cleaned_data.get("planted_on")
+            year = planted_on.year if planted_on else timezone.localdate().year
+        self.instance.year = year
+        cleaned_data["year"] = year
+        return cleaned_data
+
+    def _get_validation_exclusions(self):
+        exclude = super()._get_validation_exclusions()
+        # The year is derived in clean(), not submitted as a field; keep it in
+        # model validation so the parcel+year+crop uniqueness check still runs.
+        if self.instance.year is not None:
+            exclude.discard("year")
+        return exclude
 
 
-class NormForm(CropFormMixin, forms.ModelForm):
+class NormForm(CropChoiceMixin, forms.ModelForm):
     class Meta:
         model = Norm
         fields = ["year", "crop", "item", "kind", "rate_kg_da", "unit_price", "note"]
+        widgets = {
+            "note": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, user=user, **kwargs)
+        if self.instance.pk is None:
+            self.fields["year"].initial = timezone.localdate().year
+        self.fields["year"].help_text = "Normun geçerli olduğu sezon."
 
     def clean(self):
         cleaned_data = super().clean()
@@ -190,7 +219,13 @@ class NormForm(CropFormMixin, forms.ModelForm):
 
 
 def _planting_choices(user):
-    return Planting.objects.filter(parcel__user=user).select_related("parcel").order_by("-year", "parcel__cadastral_no")
+    return Planting.objects.filter(parcel__user=user).select_related("parcel", "crop").order_by("-year", "parcel__cadastral_no")
+
+
+def _setup_planting_field(form, user):
+    field = form.fields["planting"]
+    field.queryset = _planting_choices(user) if user is not None else Planting.objects.none()
+    field.empty_label = "Ekim seçin"
 
 
 class ApplicationForm(forms.ModelForm):
@@ -204,8 +239,7 @@ class ApplicationForm(forms.ModelForm):
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
-        if user is not None:
-            self.fields["planting"].queryset = _planting_choices(user)
+        _setup_planting_field(self, user)
 
 
 class HarvestForm(forms.ModelForm):
@@ -219,8 +253,7 @@ class HarvestForm(forms.ModelForm):
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
-        if user is not None:
-            self.fields["planting"].queryset = _planting_choices(user)
+        _setup_planting_field(self, user)
 
     def clean_planting(self):
         planting = self.cleaned_data["planting"]
@@ -243,5 +276,4 @@ class CostForm(forms.ModelForm):
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
-        if user is not None:
-            self.fields["planting"].queryset = _planting_choices(user)
+        _setup_planting_field(self, user)

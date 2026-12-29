@@ -21,6 +21,7 @@
   <nav class="menu" aria-label="Ana menü">
     <a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}selected{% endif %}">Panel</a>
     <a href="{% url 'parcels' %}" class="{% if request.resolver_match.url_name == 'parcels' %}selected{% endif %}">Parseller</a>
+    <a href="{% url 'crops' %}" class="{% if request.resolver_match.url_name == 'crops' or request.resolver_match.url_name == 'crop_new' or request.resolver_match.url_name == 'crop_edit' %}selected{% endif %}">Ürünler</a>
     <a href="{% url 'record_list' 'planting' %}" class="{% if request.resolver_match.kwargs.kind == 'planting' %}selected{% endif %}">Ekimler</a>
     <a href="{% url 'record_list' 'application' %}" class="{% if request.resolver_match.kwargs.kind == 'application' %}selected{% endif %}">Uygulamalar</a>
     <a href="{% url 'record_list' 'harvest' %}" class="{% if request.resolver_match.kwargs.kind == 'harvest' %}selected{% endif %}">Hasatlar</a>

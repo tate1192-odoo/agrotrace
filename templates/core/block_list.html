@@ -1,0 +1,37 @@
+{% extends "core/base.html" %}
+{% block title %}Bloklar{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Bloklar</h1>
+    <p class="subtitle">Parselleri gruplayan bloklar.</p>
+  </div>
+  <a class="button" href="{% url 'block_new' %}">＋ Yeni blok</a>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr><th>Blok</th><th>Yön / konum</th><th class="right">Parsel</th><th>Not</th><th></th></tr>
+    </thead>
+    <tbody>
+    {% for b in blocks %}
+      <tr>
+        <td><b>{{ b.name }}</b></td>
+        <td>{{ b.direction|default:"—" }}</td>
+        <td class="right">{{ b.parcel_count }}</td>
+        <td>{{ b.note }}</td>
+        <td class="right actions">
+          <a href="{% url 'block_edit' b.pk %}">Düzenle</a>
+          <form method="post" action="{% url 'block_delete' b.pk %}" onsubmit="return confirm('Blok silinsin mi? Parseller bloksuz kalır.')">{% csrf_token %}
+            <button type="submit" class="link-btn">Sil</button>
+          </form>
+        </td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="5">Henüz blok yok. Sağ üstteki “＋ Yeni blok” ile ekle.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

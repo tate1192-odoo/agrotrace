@@ -1,0 +1,19 @@
+{% extends "core/base.html" %}
+{% block title %}{% if block %}Bloğu düzenle{% else %}Yeni blok{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{% if block %}{{ block.name }} · düzenle{% else %}Yeni blok{% endif %}</h1>
+  </div>
+  <a class="outline-button" href="{% url 'blocks' %}">← Bloklar</a>
+</div>
+
+<form method="post" class="form-card" novalidate>
+  {% csrf_token %}
+  {% include "core/_form_fields.html" %}
+  <div class="form-actions">
+    <button type="submit" class="button">Kaydet</button>
+    <a class="outline-button" href="{% url 'blocks' %}">Vazgeç</a>
+  </div>
+</form>
+{% endblock %}

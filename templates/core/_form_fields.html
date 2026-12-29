@@ -1,0 +1,11 @@
+{% if form.non_field_errors %}<div class="error-box">{{ form.non_field_errors|striptags }}</div>{% endif %}
+<div class="form-grid">
+  {% for f in form %}
+  <div class="field {% if f.name == 'note' or f.name == 'notes' or f.name == 'planting' %}field-wide{% endif %}">
+    <label for="{{ f.id_for_label }}">{{ f.label }}</label>
+    {{ f }}
+    {% if f.help_text %}<div class="field-help">{{ f.help_text }}</div>{% endif %}
+    {% if f.errors %}<div class="field-error">{{ f.errors|striptags }}</div>{% endif %}
+  </div>
+  {% endfor %}
+</div>

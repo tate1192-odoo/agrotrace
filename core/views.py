@@ -9,15 +9,19 @@ from django.db import transaction
 from django.db.models import Count, Max, Min, Sum
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from . import climate as climate_data
 from .forms import (
-    ApplicationForm, CostForm, HarvestForm, LoginForm, NormForm,
-    ParcelForm, PlantingForm,
+    ApplicationForm, BlockForm, CostForm, CropForm, HarvestForm, LoginForm,
+    NormForm, ParcelForm, PlantingForm,
 )
-from .models import Application, Cost, DailyClimate, Harvest, HourlySoilClimate, Norm, Parcel, Planting
+from .models import (
+    Application, Block, Cost, Crop, DailyClimate, Harvest, HourlySoilClimate,
+    Norm, Parcel, Planting,
+)
 
 def login_view(request):
     if request.user.is_authenticated:
@@ -101,7 +105,7 @@ def dashboard(request):
     window_station = _window_station_for(request.user)
     return render(request, "core/dashboard.html", {
         "stats": stats,
-        "plantings": plantings.select_related("parcel")[:5],
+        "plantings": plantings.select_related("parcel", "crop")[:5],
         "window": climate_data.climate_window(window_station, 8),
         "window_station": window_station,
         "window_calibration": climate_data.CALIBRATIONS[window_station],
@@ -140,6 +144,84 @@ def parcel_form(request, pk=None):
 
 
 @login_required
+def crops(request):
+    qs = (
+        Crop.objects.filter(user=request.user)
+        .annotate(
+            planting_count=Count("plantings", distinct=True),
+            norm_count=Count("norms", distinct=True),
+        )
+        .order_by("name")
+    )
+    return render(request, "core/crop_list.html", {"crops": qs})
+
+
+@login_required
+def crop_form(request, pk=None):
+    crop = get_object_or_404(Crop, pk=pk, user=request.user) if pk else None
+    if request.method == "POST":
+        form = CropForm(request.POST, instance=crop, user=request.user)
+        if form.is_valid():
+            saved = form.save(commit=False)
+            saved.user = request.user
+            saved.save()
+            messages.success(request, f"Ürün kaydedildi: {saved.name}")
+            return redirect("crops")
+    else:
+        form = CropForm(instance=crop, user=request.user)
+    return render(request, "core/crop_form.html", {"form": form, "crop": crop})
+
+
+@login_required
+@require_POST
+def crop_delete(request, pk):
+    crop = get_object_or_404(Crop, pk=pk, user=request.user)
+    if crop.plantings.exists() or crop.norms.exists():
+        messages.error(request, f"“{crop.name}” ekim veya norm kayıtlarında kullanılıyor; silinemez.")
+    else:
+        name = crop.name
+        crop.delete()
+        messages.success(request, f"Ürün silindi: {name}")
+    return redirect("crops")
+
+
+@login_required
+def blocks(request):
+    qs = (
+        Block.objects.filter(user=request.user)
+        .annotate(parcel_count=Count("parcels"))
+        .order_by("name")
+    )
+    return render(request, "core/block_list.html", {"blocks": qs})
+
+
+@login_required
+def block_form(request, pk=None):
+    block = get_object_or_404(Block, pk=pk, user=request.user) if pk else None
+    if request.method == "POST":
+        form = BlockForm(request.POST, instance=block, user=request.user)
+        if form.is_valid():
+            saved = form.save(commit=False)
+            saved.user = request.user
+            saved.save()
+            messages.success(request, f"Blok kaydedildi: {saved.name}")
+            return redirect("blocks")
+    else:
+        form = BlockForm(instance=block, user=request.user)
+    return render(request, "core/block_form.html", {"form": form, "block": block})
+
+
+@login_required
+@require_POST
+def block_delete(request, pk):
+    block = get_object_or_404(Block, pk=pk, user=request.user)
+    name = block.name
+    block.delete()
+    messages.success(request, f"Blok silindi: {name} (parseller bloksuz kaldı)")
+    return redirect("blocks")
+
+
+@login_required
 def order_list(request):
     norm_years = Norm.objects.filter(user=request.user).values_list("year", flat=True)
     planting_years = Planting.objects.filter(parcel__user=request.user).values_list("year", flat=True)
@@ -166,10 +248,7 @@ def order_list(request):
         for norm in norms:
             crop_plantings = plantings_by_crop.get(norm.crop_id, [])
             decares = sum(
-                (
-                    p.decare if p.decare is not None else (p.parcel.decare or Decimal("0"))
-                    for p in crop_plantings
-                ),
+                (p.parcel.decare or Decimal("0") for p in crop_plantings),
                 Decimal("0"),
             )
             if decares <= 0:
@@ -210,8 +289,7 @@ RECORD_KINDS = {
             ("Yıl", lambda o: o.year, True),
             ("Parsel", lambda o: f"{o.parcel.cadastral_no} · {o.parcel.locality}", False),
             ("Ürün", lambda o: o.crop, False),
-            ("Çeşit", lambda o: o.variety, False),
-            ("Dönüm", lambda o: o.decare if o.decare is not None else o.parcel.decare, True),
+            ("Dönüm", lambda o: o.parcel.decare, True),
             ("Ekim", lambda o: _date(o.planted_on), False),
             ("Hasat", lambda o: _date(o.harvested_on), False),
             ("Durum", lambda o: o.get_status_display(), False),
@@ -334,10 +412,56 @@ def record_list(request, kind):
     })
 
 
+def _decare_text(value):
+    if value is None:
+        return ""
+    return f"{value:.2f}".rstrip("0").rstrip(".")
+
+
+def _planting_relation_props(form, is_new):
+    parcel_decares = {
+        str(parcel.pk): _decare_text(parcel.decare)
+        for parcel in form.fields["parcel"].queryset
+    }
+    instance = form.instance
+    initial_decare = ""
+    if getattr(instance, "parcel_id", None):
+        initial_decare = _decare_text(instance.parcel.decare)
+    return {
+        "parcelDecares": parcel_decares,
+        "isNew": is_new,
+        "currentYear": timezone.localdate().year,
+        "initialYear": None if is_new else instance.year,
+        "initialDecare": initial_decare,
+    }
+
+
+def _record_form_context(request, kind, config, form, is_new, related=None):
+    return {
+        "form": form,
+        "kind": kind,
+        "singular": config["singular"],
+        "plural": config["plural"],
+        "is_new": is_new,
+        "crop_missing": "crop" in form.fields and not Crop.objects.filter(user=request.user).exists(),
+        "related": related,
+        "planting_relations": _planting_relation_props(form, is_new) if kind == "planting" else None,
+    }
+
+
 @login_required
 def record_new(request, kind):
     config = _kind_config(kind)
     instance = config["model"]()
+    initial = {}
+    if request.method == "GET" and kind in ("application", "harvest", "cost"):
+        planting_id = request.GET.get("planting", "")
+        if planting_id.isdigit():
+            planting = Planting.objects.filter(
+                pk=planting_id, parcel__user=request.user
+            ).only("pk").first()
+            if planting is not None:
+                initial["planting"] = planting.pk
     if request.method == "POST":
         form = config["form"](request.POST, instance=instance, user=request.user)
         if form.is_valid():
@@ -345,14 +469,11 @@ def record_new(request, kind):
             messages.success(request, f"{config['singular']} kaydedildi.")
             return redirect("record_list", kind=kind)
     else:
-        form = config["form"](instance=instance, user=request.user)
-    return render(request, "core/record_form.html", {
-        "form": form,
-        "kind": kind,
-        "singular": config["singular"],
-        "plural": config["plural"],
-        "is_new": True,
-    })
+        form = config["form"](instance=instance, user=request.user, initial=initial)
+    return render(
+        request, "core/record_form.html",
+        _record_form_context(request, kind, config, form, True),
+    )
 
 
 @login_required
@@ -367,13 +488,17 @@ def record_edit(request, kind, pk):
             return redirect("record_list", kind=kind)
     else:
         form = config["form"](instance=instance, user=request.user)
-    return render(request, "core/record_form.html", {
-        "form": form,
-        "kind": kind,
-        "singular": config["singular"],
-        "plural": config["plural"],
-        "is_new": False,
-    })
+    related = None
+    if kind == "planting" and instance.pk:
+        related = {
+            "applications": instance.applications.order_by("-date", "-id"),
+            "harvests": instance.harvests.order_by("-date", "-id"),
+            "costs": instance.costs.order_by("-id"),
+        }
+    return render(
+        request, "core/record_form.html",
+        _record_form_context(request, kind, config, form, False, related=related),
+    )
 
 
 @login_required
@@ -397,7 +522,7 @@ def api_records(request):
     rows = []
     plantings = (
         Planting.objects.filter(parcel__user=request.user)
-        .select_related("parcel")
+        .select_related("parcel", "crop")
         .prefetch_related("applications", "harvests", "costs")
         .order_by("-year", "parcel__cadastral_no")
     )
@@ -412,8 +537,8 @@ def api_records(request):
             **base,
             "kind": "Ekim",
             "date": p.planted_on.isoformat() if p.planted_on else "",
-            "item": p.variety,
-            "decare": p.decare if p.decare is not None else p.parcel.decare,
+            "item": "",
+            "decare": p.parcel.decare,
             "rate_kg_da": None,
             "quantity_kg": None,
             "amount_try": None,
