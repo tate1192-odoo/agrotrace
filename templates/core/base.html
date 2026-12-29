@@ -8,43 +8,45 @@
 {% block extra_head %}{% endblock %}
 <link rel="stylesheet" href="{% static 'core/agrotrace.css' %}">
 </head>
-<body>
+<body class="min-h-screen flex flex-col">
 {% if user.is_authenticated %}
-<header class="topbar">
-  <div class="topbar-inner">
-    <a class="brand" href="{% url 'dashboard' %}">AgroTrace</a>
-    <div class="top-right">
-      <span class="username">{{ user.name }}</span>
-      <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="ghost" type="submit">Çıkış</button></form>
+<header class="bg-base-200 border-b border-base-300">
+  <div class="navbar mx-auto max-w-6xl px-4">
+    <div class="navbar-start">
+      <a class="btn btn-ghost text-xl font-bold text-primary" href="{% url 'dashboard' %}">AgroTrace</a>
+    </div>
+    <div class="navbar-end gap-2">
+      <span class="text-sm opacity-70">{{ user.name }}</span>
+      <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn btn-ghost btn-sm" type="submit">Çıkış</button></form>
     </div>
   </div>
-  <nav class="menu" aria-label="Ana menü">
-    <a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}selected{% endif %}">Panel</a>
-    <a href="{% url 'parcels' %}" class="{% if request.resolver_match.url_name == 'parcels' %}selected{% endif %}">Parseller</a>
-    <a href="{% url 'crops' %}" class="{% if request.resolver_match.url_name == 'crops' or request.resolver_match.url_name == 'crop_new' or request.resolver_match.url_name == 'crop_edit' %}selected{% endif %}">Ürünler</a>
-    <a href="{% url 'record_list' 'planting' %}" class="{% if request.resolver_match.kwargs.kind == 'planting' %}selected{% endif %}">Ekimler</a>
-    <a href="{% url 'record_list' 'application' %}" class="{% if request.resolver_match.kwargs.kind == 'application' %}selected{% endif %}">Uygulamalar</a>
-    <a href="{% url 'record_list' 'harvest' %}" class="{% if request.resolver_match.kwargs.kind == 'harvest' %}selected{% endif %}">Hasatlar</a>
-    <a href="{% url 'record_list' 'cost' %}" class="{% if request.resolver_match.kwargs.kind == 'cost' %}selected{% endif %}">Maliyetler</a>
-    <a href="{% url 'record_list' 'norm' %}" class="{% if request.resolver_match.kwargs.kind == 'norm' %}selected{% endif %}">Normlar</a>
-    <a href="{% url 'records' %}" class="{% if request.resolver_match.url_name == 'records' %}selected{% endif %}">Kayıtlar</a>
-    <a href="{% url 'order_list' %}" class="{% if request.resolver_match.url_name == 'order_list' %}selected{% endif %}">Sipariş listesi</a>
-    <a href="{% url 'climate' %}" class="{% if request.resolver_match.url_name == 'climate' %}selected{% endif %}">İklim</a>
-    {% if user.is_staff %}<a href="/admin/">Yönetim</a>{% endif %}
+  <nav class="mx-auto max-w-6xl px-4 pb-3 flex flex-wrap gap-1" aria-label="Ana menü">
+    <a href="{% url 'dashboard' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.url_name == 'dashboard' %}btn-active{% endif %}">Panel</a>
+    <a href="{% url 'parcels' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.url_name == 'parcels' %}btn-active{% endif %}">Parseller</a>
+    <a href="{% url 'crops' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.url_name == 'crops' or request.resolver_match.url_name == 'crop_new' or request.resolver_match.url_name == 'crop_edit' %}btn-active{% endif %}">Ürünler</a>
+    <a href="{% url 'record_list' 'planting' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.kwargs.kind == 'planting' %}btn-active{% endif %}">Ekimler</a>
+    <a href="{% url 'record_list' 'application' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.kwargs.kind == 'application' %}btn-active{% endif %}">Uygulamalar</a>
+    <a href="{% url 'record_list' 'harvest' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.kwargs.kind == 'harvest' %}btn-active{% endif %}">Hasatlar</a>
+    <a href="{% url 'record_list' 'cost' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.kwargs.kind == 'cost' %}btn-active{% endif %}">Maliyetler</a>
+    <a href="{% url 'record_list' 'norm' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.kwargs.kind == 'norm' %}btn-active{% endif %}">Normlar</a>
+    <a href="{% url 'records' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.url_name == 'records' %}btn-active{% endif %}">Kayıtlar</a>
+    <a href="{% url 'order_list' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.url_name == 'order_list' %}btn-active{% endif %}">Sipariş listesi</a>
+    <a href="{% url 'climate' %}" class="btn btn-sm btn-ghost {% if request.resolver_match.url_name == 'climate' %}btn-active{% endif %}">İklim</a>
+    {% if user.is_staff %}<a href="/admin/" class="btn btn-sm btn-ghost">Yönetim</a>{% endif %}
   </nav>
 </header>
 {% endif %}
-<main class="container">
+<main class="mx-auto w-full max-w-6xl flex-1 p-4">
 {% if messages %}
-<div class="messages">
-  {% for m in messages %}<div class="message message-{{ m.tags }}">{{ m }}</div>{% endfor %}
+<div class="space-y-2 mb-4">
+  {% for m in messages %}<div class="alert alert-soft {% if 'error' in m.tags %}alert-error{% elif 'success' in m.tags %}alert-success{% elif 'warning' in m.tags %}alert-warning{% else %}alert-info{% endif %}"><span>{{ m }}</span></div>{% endfor %}
 </div>
 {% endif %}
 {% block content %}{% endblock %}
 </main>
-<footer class="footer">AgroTrace · prototip · {{ today|date:"j F Y" }}</footer>
-<button type="button" id="theme-toggle" class="theme-toggle">
-  {% if theme == "dark" %}☀ Açık tema{% else %}☾ Koyu tema{% endif %}
+<footer class="footer footer-center p-4 text-sm opacity-60">AgroTrace · prototip · {{ today|date:"j F Y" }}</footer>
+<button type="button" id="theme-toggle" class="theme-toggle btn btn-circle btn-ghost fixed bottom-4 right-4 shadow-lg border border-base-300 bg-base-100/90">
+  {% if theme == "dark" %}☀{% else %}☾{% endif %}
 </button>
 <script>
 (function () {
@@ -55,7 +57,7 @@
     var next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
     html.setAttribute("data-theme", next);
     document.cookie = "theme=" + next + "; Max-Age=31536000; Path=/; SameSite=Lax";
-    button.textContent = next === "dark" ? "☀ Açık tema" : "☾ Koyu tema";
+    button.textContent = next === "dark" ? "☀" : "☾";
   });
 })();
 </script>

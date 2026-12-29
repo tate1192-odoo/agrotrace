@@ -1,22 +1,22 @@
 {% extends "core/base.html" %}
 {% block title %}{% if parcel %}Parsel düzenle{% else %}Yeni parsel{% endif %}{% endblock %}
 {% block content %}
-<div class="page-head">
-  <div>
-    <h1>{% if parcel %}{{ parcel.cadastral_no }} · düzenle{% else %}Yeni parsel{% endif %}</h1>
-  </div>
-  <div class="toolbar">
-    <a class="outline-button" href="{% url 'blocks' %}">Bloklar</a>
-    <a class="outline-button" href="{% url 'parcels' %}">← Parseller</a>
+<div class="flex items-center justify-between gap-3 flex-wrap mb-4">
+  <h1 class="text-2xl font-bold">{% if parcel %}{{ parcel.cadastral_no }} · düzenle{% else %}Yeni parsel{% endif %}</h1>
+  <div class="flex gap-2">
+    <a class="btn btn-outline btn-sm" href="{% url 'blocks' %}">Bloklar</a>
+    <a class="btn btn-ghost btn-sm" href="{% url 'parcels' %}">← Parseller</a>
   </div>
 </div>
 
-<form method="post" class="form-card" novalidate>
-  {% csrf_token %}
-  {% include "core/_form_fields.html" %}
-  <div class="form-actions">
-    <button type="submit" class="button">Kaydet</button>
-    <a class="outline-button" href="{% url 'parcels' %}">Vazgeç</a>
+<form method="post" class="card bg-base-100 border border-base-300 shadow-sm" novalidate>
+  <div class="card-body">
+    {% csrf_token %}
+    {% include "core/_form_fields.html" %}
+    <div class="card-actions justify-end mt-4">
+      <a class="btn btn-ghost" href="{% url 'parcels' %}">Vazgeç</a>
+      <button type="submit" class="btn btn-primary">Kaydet</button>
+    </div>
   </div>
 </form>
 {% endblock %}

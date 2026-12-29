@@ -1,9 +1,11 @@
 {% extends "core/base.html" %}
 {% block title %}Form süresi geçti{% endblock %}
 {% block content %}
-<section class="empty-card">
-  <h1>Form süresi geçmiş</h1>
-  <p>Açtığın sayfa eskiydi ya da çerezler yenilendi. Aşağıdan girişe dönüp tekrar dene; bir şey kaybolmadı.</p>
-  <p><a class="button" href="{% url 'login' %}">Giriş sayfasına dön</a></p>
+<section class="card bg-base-100 border border-base-300 shadow-sm max-w-xl mx-auto mt-10">
+  <div class="card-body gap-3">
+    <h1 class="text-2xl font-bold">Form süresi geçmiş</h1>
+    <p>Açtığın sayfa eskiydi ya da çerezler yenilendi. Aşağıdan girişe dönüp tekrar dene; bir şey kaybolmadı.</p>
+    <div class="card-actions"><a class="btn btn-primary" href="{% url 'login' %}">Giriş sayfasına dön</a></div>
+  </div>
 </section>
 {% endblock %}

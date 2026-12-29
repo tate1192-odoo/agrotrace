@@ -1,31 +1,33 @@
 {% extends "core/base.html" %}
 {% block title %}Bloklar{% endblock %}
 {% block content %}
-<div class="page-head">
+<div class="flex items-center justify-between gap-3 flex-wrap mb-4">
   <div>
-    <h1>Bloklar</h1>
-    <p class="subtitle">Parselleri gruplayan bloklar.</p>
+    <h1 class="text-2xl font-bold">Bloklar</h1>
+    <p class="text-sm opacity-70">Parselleri gruplayan bloklar.</p>
   </div>
-  <a class="button" href="{% url 'block_new' %}">＋ Yeni blok</a>
+  <a class="btn btn-primary btn-sm" href="{% url 'block_new' %}">＋ Yeni blok</a>
 </div>
 
-<div class="table-wrap">
-  <table>
+<div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
+  <table class="table table-zebra table-sm">
     <thead>
-      <tr><th>Blok</th><th>Yön / konum</th><th class="right">Parsel</th><th>Not</th><th></th></tr>
+      <tr><th>Blok</th><th>Yön / konum</th><th class="text-right">Parsel</th><th>Not</th><th></th></tr>
     </thead>
     <tbody>
     {% for b in blocks %}
       <tr>
         <td><b>{{ b.name }}</b></td>
         <td>{{ b.direction|default:"—" }}</td>
-        <td class="right">{{ b.parcel_count }}</td>
+        <td class="text-right">{{ b.parcel_count }}</td>
         <td>{{ b.note }}</td>
-        <td class="right actions">
-          <a href="{% url 'block_edit' b.pk %}">Düzenle</a>
-          <form method="post" action="{% url 'block_delete' b.pk %}" onsubmit="return confirm('Blok silinsin mi? Parseller bloksuz kalır.')">{% csrf_token %}
-            <button type="submit" class="link-btn">Sil</button>
-          </form>
+        <td class="text-right">
+          <div class="flex gap-1 justify-end items-center">
+            <a class="link link-hover" href="{% url 'block_edit' b.pk %}">Düzenle</a>
+            <form method="post" action="{% url 'block_delete' b.pk %}" onsubmit="return confirm('Blok silinsin mi? Parseller bloksuz kalır.')">{% csrf_token %}
+              <button type="submit" class="btn btn-ghost btn-xs text-error">Sil</button>
+            </form>
+          </div>
         </td>
       </tr>
     {% empty %}

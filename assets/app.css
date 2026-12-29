@@ -1,0 +1,75 @@
+/* AgroTrace UI — Tailwind CSS v4 + daisyUI 5 (themes: light/dark).
+   Build: npx @tailwindcss/cli -i assets/app.css -o static/core/agrotrace.css --minify
+   (requires node-only at build time; compiled CSS is committed.) */
+@import "tailwindcss";
+@source "../templates";
+@source "../static/core/js";
+
+@plugin "daisyui" {
+  themes: false;
+}
+
+@plugin "daisyui/theme" {
+  name: "light";
+  default: true;
+  color-scheme: light;
+  --color-base-100: #ffffff;
+  --color-base-200: #f5f3ec;
+  --color-base-300: #e2ddd0;
+  --color-base-content: #1d241f;
+  --color-primary: #1e6b45;
+  --color-primary-content: #ffffff;
+  --color-secondary: #8a771c;
+  --color-secondary-content: #ffffff;
+  --color-accent: #55677a;
+  --color-accent-content: #ffffff;
+  --color-neutral: #44515f;
+  --color-neutral-content: #ffffff;
+  --color-info: #2f6f9f;
+  --color-info-content: #ffffff;
+  --color-success: #1e6b45;
+  --color-success-content: #ffffff;
+  --color-warning: #7a5a12;
+  --color-warning-content: #ffffff;
+  --color-error: #a03a2a;
+  --color-error-content: #ffffff;
+  --radius-selector: 0.5rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.75rem;
+}
+
+@plugin "daisyui/theme" {
+  name: "dark";
+  prefersdark: true;
+  color-scheme: dark;
+  --color-base-100: #171d18;
+  --color-base-200: #0f1410;
+  --color-base-300: #2b352d;
+  --color-base-content: #e7ece7;
+  --color-primary: #2f8a5d;
+  --color-primary-content: #ffffff;
+  --color-secondary: #8a771c;
+  --color-secondary-content: #ffffff;
+  --color-accent: #7a92a8;
+  --color-accent-content: #0f1410;
+  --color-neutral: #55677a;
+  --color-neutral-content: #ffffff;
+  --color-info: #5b9bd5;
+  --color-info-content: #0f1410;
+  --color-success: #2f8a5d;
+  --color-success-content: #ffffff;
+  --color-warning: #b8862b;
+  --color-warning-content: #0f1410;
+  --color-error: #e07a66;
+  --color-error-content: #0f1410;
+  --radius-selector: 0.5rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.75rem;
+}
+
+/* OWL relation widget (static/core/js/agrotrace.js) */
+.relation-info { @apply flex flex-wrap gap-4 items-center rounded-box bg-base-200 border border-base-300 px-4 py-3 mb-4; }
+.relation-item { @apply flex items-baseline gap-2; }
+.relation-label { @apply text-xs uppercase tracking-wide opacity-60; }
+.relation-value { @apply font-semibold text-primary text-lg; }
+.relation-note { @apply text-xs opacity-50; }

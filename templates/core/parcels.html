@@ -1,24 +1,24 @@
 {% extends "core/base.html" %}
 {% block title %}Parseller{% endblock %}
 {% block content %}
-<div class="page-head">
-  <h1>Parseller</h1>
-  <div class="toolbar">
-    <div class="chip-group">
-      <a class="chip {% if not kind %}selected{% endif %}" href="{% url 'parcels' %}">Tümü</a>
+<div class="flex items-center justify-between gap-3 flex-wrap mb-4">
+  <h1 class="text-2xl font-bold">Parseller</h1>
+  <div class="flex items-center gap-2 flex-wrap">
+    <div class="join">
+      <a class="btn btn-sm join-item {% if not kind %}btn-active{% endif %}" href="{% url 'parcels' %}">Tümü</a>
       {% for value, label in kinds %}
-      <a class="chip {% if kind == value %}selected{% endif %}" href="{% url 'parcels' %}?kind={{ value }}">{{ label }}</a>
+      <a class="btn btn-sm join-item {% if kind == value %}btn-active{% endif %}" href="{% url 'parcels' %}?kind={{ value }}">{{ label }}</a>
       {% endfor %}
     </div>
-    <a class="outline-button" href="{% url 'blocks' %}">Bloklar</a>
-    <a class="button" href="{% url 'parcel_new' %}">＋ Yeni parsel</a>
+    <a class="btn btn-outline btn-sm" href="{% url 'blocks' %}">Bloklar</a>
+    <a class="btn btn-primary btn-sm" href="{% url 'parcel_new' %}">＋ Yeni parsel</a>
   </div>
 </div>
 
-<div class="table-wrap">
-  <table>
+<div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
+  <table class="table table-zebra table-sm">
     <thead>
-      <tr><th>Ada/parsel</th><th>Mevki</th><th>Blok</th><th>Nitelik</th><th class="right">Dönüm</th><th class="right">Rakım m</th><th class="right">Eğim %</th><th>Bakı</th><th class="right">Su m</th><th></th></tr>
+      <tr><th>Ada/parsel</th><th>Mevki</th><th>Blok</th><th>Nitelik</th><th class="text-right">Dönüm</th><th class="text-right">Rakım m</th><th class="text-right">Eğim %</th><th>Bakı</th><th class="text-right">Su m</th><th></th></tr>
     </thead>
     <tbody>
     {% for p in parcels %}
@@ -26,19 +26,19 @@
         <td><b>{{ p.cadastral_no }}</b></td>
         <td>{{ p.locality }}</td>
         <td>{{ p.block.name|default:"—" }}</td>
-        <td><span class="badge badge-{{ p.kind }}">{{ p.get_kind_display }}</span></td>
-        <td class="right">{{ p.decare|floatformat:"-2" }}</td>
-        <td class="right">{{ p.elevation_m|floatformat:"0" }}</td>
-        <td class="right">{{ p.slope_pct|floatformat:"2" }}</td>
+        <td><span class="badge {% if p.kind == 'field' %}badge-success{% elif p.kind == 'meadow' %}badge-warning{% else %}badge-neutral{% endif %}">{{ p.get_kind_display }}</span></td>
+        <td class="text-right">{{ p.decare|floatformat:"-2" }}</td>
+        <td class="text-right">{{ p.elevation_m|floatformat:"0" }}</td>
+        <td class="text-right">{{ p.slope_pct|floatformat:"2" }}</td>
         <td>{{ p.aspect|default:"—" }}</td>
-        <td class="right">{{ p.water_distance_m|floatformat:"0" }}</td>
-        <td><a href="{% url 'parcel_edit' p.pk %}">Düzenle</a></td>
+        <td class="text-right">{{ p.water_distance_m|floatformat:"0" }}</td>
+        <td><a class="link link-hover" href="{% url 'parcel_edit' p.pk %}">Düzenle</a></td>
       </tr>
     {% empty %}
       <tr><td colspan="10">Kayıtlı parsel yok. Sağ üstteki “＋ Yeni parsel” ile ekleyebilirsin.</td></tr>
     {% endfor %}
     </tbody>
-    <tfoot><tr><th colspan="4">Toplam</th><th class="right">{{ total_decares|floatformat:"-2" }}</th><th colspan="5"></th></tr></tfoot>
+    <tfoot><tr><th colspan="4">Toplam</th><th class="text-right">{{ total_decares|floatformat:"-2" }}</th><th colspan="5"></th></tr></tfoot>
   </table>
 </div>
 {% endblock %}

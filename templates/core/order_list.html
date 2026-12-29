@@ -1,41 +1,43 @@
 {% extends "core/base.html" %}
 {% block title %}Sipariş listesi{% endblock %}
 {% block content %}
-<div class="page-head">
+<div class="flex items-end justify-between gap-3 flex-wrap mb-4">
   <div>
-    <h1>Sipariş listesi</h1>
-    <p class="subtitle">Ekilen dönüm × norm → alınacak kg ve tutar.</p>
+    <h1 class="text-2xl font-bold">Sipariş listesi</h1>
+    <p class="text-sm opacity-70">Ekilen dönüm × norm → alınacak kg ve tutar.</p>
   </div>
   {% if years %}
-  <form method="get" class="season-select">
-    <label for="year">Yıl</label>
-    <select name="year" id="year" onchange="this.form.submit()">
-      {% for y in years %}<option value="{{ y }}" {% if selected == y %}selected{% endif %}>{{ y }}</option>{% endfor %}
-    </select>
+  <form method="get" class="flex items-end gap-2">
+    <label class="form-control" for="year">
+      <span class="label-text text-xs opacity-70">Yıl</span>
+      <select name="year" id="year" class="select select-bordered select-sm" onchange="this.form.submit()">
+        {% for y in years %}<option value="{{ y }}" {% if selected == y %}selected{% endif %}>{{ y }}</option>{% endfor %}
+      </select>
+    </label>
   </form>
   {% endif %}
 </div>
 
 {% if not years %}
-  <p class="empty">Henüz ekim veya norm kaydı yok. Önce <a href="{% url 'record_new' 'planting' %}">ekim</a> ve <a href="{% url 'record_new' 'norm' %}">norm</a> ekleyince liste burada çıkar.</p>
+  <div class="alert"><span>Henüz ekim veya norm kaydı yok. Önce <a class="link" href="{% url 'record_new' 'planting' %}">ekim</a> ve <a class="link" href="{% url 'record_new' 'norm' %}">norm</a> ekleyince liste burada çıkar.</span></div>
 {% elif not rows %}
-  <p class="empty">{{ selected }} için ekim + norm eşleşmesi yok. <a href="{% url 'record_list' 'planting' %}">Ekimler</a> · <a href="{% url 'record_list' 'norm' %}">Normlar</a></p>
+  <div class="alert"><span>{{ selected }} için ekim + norm eşleşmesi yok. <a class="link" href="{% url 'record_list' 'planting' %}">Ekimler</a> · <a class="link" href="{% url 'record_list' 'norm' %}">Normlar</a></span></div>
 {% else %}
-<div class="summary-row">
-  <span><b>{{ selected }}</b></span>
-  <span>Kalem: {{ rows|length }}</span>
-  <span>Toplam tutar: <b>{{ total_amount|floatformat:"2" }} TL</b></span>
+<div class="flex flex-wrap gap-2 mb-3">
+  <span class="badge badge-primary badge-lg">{{ selected }}</span>
+  <span class="badge badge-ghost badge-lg">Kalem: {{ rows|length }}</span>
+  <span class="badge badge-success badge-lg">Toplam tutar: {{ total_amount|floatformat:"2" }} TL</span>
 </div>
-<div class="table-wrap">
-  <table>
-    <thead><tr><th>Ürün</th><th>Tür</th><th>Kalem</th><th class="right">Parsel</th><th class="right">Dönüm</th><th class="right">Miktar kg</th><th class="right">TL/kg</th><th class="right">Tutar TL</th></tr></thead>
+<div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
+  <table class="table table-zebra table-sm">
+    <thead><tr><th>Ürün</th><th>Tür</th><th>Kalem</th><th class="text-right">Parsel</th><th class="text-right">Dönüm</th><th class="text-right">Miktar kg</th><th class="text-right">TL/kg</th><th class="text-right">Tutar TL</th></tr></thead>
     <tbody>
     {% for s in rows %}
       <tr>
         <td><b>{{ s.crop }}</b></td><td>{{ s.kind }}</td><td>{{ s.item }}</td>
-        <td class="right">{{ s.parcel_count }}</td><td class="right">{{ s.decares|floatformat:"-2" }}</td>
-        <td class="right">{{ s.quantity|floatformat:"1" }}</td><td class="right">{{ s.unit_price|floatformat:"2" }}</td>
-        <td class="right">{{ s.amount|floatformat:"2" }}</td>
+        <td class="text-right">{{ s.parcel_count }}</td><td class="text-right">{{ s.decares|floatformat:"-2" }}</td>
+        <td class="text-right">{{ s.quantity|floatformat:"1" }}</td><td class="text-right">{{ s.unit_price|floatformat:"2" }}</td>
+        <td class="text-right">{{ s.amount|floatformat:"2" }}</td>
       </tr>
     {% endfor %}
     </tbody>
