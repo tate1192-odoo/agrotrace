@@ -4,9 +4,9 @@
 <div class="flex items-end justify-between gap-3 flex-wrap mb-4">
   <div>
     <h1 class="text-2xl font-bold">{{ user.name }}</h1>
-    <p class="text-sm opacity-70">{{ today|date:"j F Y" }}</p>
+    <p class="text-sm opacity-70">{{ today|date:"d.m.Y" }}</p>
   </div>
-  <div class="flex gap-2">
+  <div class="flex gap-2 flex-wrap">
     <a class="btn btn-outline btn-sm" href="{% url 'crops' %}">Ürünler</a>
     <a class="btn btn-primary btn-sm" href="{% url 'record_new' 'planting' %}">＋ Yeni ekim</a>
   </div>
@@ -15,13 +15,13 @@
 <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
   <div class="card bg-base-100 border border-base-300"><div class="card-body p-4 gap-1">
     <span class="text-xs uppercase tracking-wide opacity-60">Tarla dönümü</span>
-    <span class="text-2xl font-bold">{{ stats.field_decares|floatformat:"-2" }}</span>
+    <span class="text-2xl font-bold">{{ stats.field_decares|floatformat:"-2g" }} <span class="text-base font-normal">dönüm</span></span>
     <span class="text-xs opacity-60">{{ stats.fields }} parsel</span>
   </div></div>
   <div class="card bg-base-100 border border-base-300"><div class="card-body p-4 gap-1">
     <span class="text-xs uppercase tracking-wide opacity-60">Çayır</span>
-    <span class="text-2xl font-bold">{{ stats.meadow_decares|floatformat:"-2" }}</span>
-    <span class="text-xs opacity-60">dönüm</span>
+    <span class="text-2xl font-bold">{{ stats.meadow_decares|floatformat:"-2g" }} <span class="text-base font-normal">dönüm</span></span>
+    <span class="text-xs opacity-60">{{ stats.meadows }} parsel</span>
   </div></div>
   <div class="card bg-base-100 border border-base-300"><div class="card-body p-4 gap-1">
     <span class="text-xs uppercase tracking-wide opacity-60">Toplam parsel</span>
@@ -36,7 +36,7 @@
 </div>
 
 <section class="mb-8">
-  <div class="flex items-center justify-between mb-2">
+  <div class="flex items-center justify-between gap-2 mb-2 flex-wrap">
     <h2 class="text-lg font-semibold">Ekimler</h2>
     <a class="link link-primary text-sm" href="{% url 'record_list' 'planting' %}">Tüm ekimler →</a>
   </div>
@@ -50,7 +50,7 @@
           <td>{{ p.year }}</td>
           <td>{{ p.parcel.cadastral_no }} · {{ p.parcel.locality }}</td>
           <td>{{ p.crop }}</td>
-          <td class="text-right">{{ p.parcel.decare|floatformat:"-2" }}</td>
+          <td class="text-right">{{ p.parcel.decare|floatformat:"-2g" }}</td>
           <td><span class="badge {% if p.status == 'planted' %}badge-success{% elif p.status == 'harvested' %}badge-warning{% elif p.status == 'cancelled' %}badge-error{% else %}badge-ghost{% endif %}">{{ p.get_status_display }}</span></td>
           <td class="text-right"><a class="link link-hover" href="{% url 'record_edit' 'planting' p.pk %}">Düzenle</a></td>
         </tr>
@@ -59,24 +59,35 @@
     </table>
   </div>
   {% else %}
-  <div class="alert"><span>Henüz ekim kaydı yok. Sağ üstteki “＋ Yeni ekim” ile ekleyebilirsin.</span></div>
+  <div class="alert flex-wrap items-center justify-between gap-3">
+    <span>Henüz ekim kaydınız yok. İlk ekiminizi birkaç saniyede ekleyebilirsiniz.</span>
+    {% if stats.parcels %}<a class="btn btn-primary btn-sm" href="{% url 'record_new' 'planting' %}">＋ Yeni ekim</a>{% else %}<a class="btn btn-primary btn-sm" href="{% url 'parcel_new' %}">＋ Yeni parsel</a>{% endif %}
+  </div>
   {% endif %}
 </section>
 
 <section>
-  <h2 class="text-lg font-semibold">Verim penceresi — {{ window_station }} istasyonu (kalibre)</h2>
-  <p class="text-sm opacity-70 mb-2">1 Ekim – 20 Temmuz penceresi; yağış {{ window_calibration.rain_factor }} ile, kg/da karşılığı {{ window_calibration.yield_factor }} ile kalibre edilmiş hâli (ham ERA5 değil).</p>
+  {% if not window_station %}
+  <h2 class="text-lg font-semibold">Verim penceresi</h2>
+  <div class="alert flex-wrap items-center justify-between gap-3">
+    <span>Parsellerinizde verim tahmini için uygun iklim hücresi tanımlı değil. Parselinizi düzenleyip iklim hücresi seçtiğinizde verim penceresi burada görünür.</span>
+    {% if stats.parcels %}<a class="btn btn-primary btn-sm" href="{% url 'parcels' %}">Parsellere git</a>{% else %}<a class="btn btn-primary btn-sm" href="{% url 'parcel_new' %}">＋ Yeni parsel</a>{% endif %}
+  </div>
+  {% else %}
+  <h2 class="text-lg font-semibold">Verim penceresi · {{ window_station }}</h2>
+  <p class="text-sm opacity-70 mb-2">1 Ekim – 20 Temmuz dönemi; yağış ve kg/da karşılığı bu istasyon için düzeltilmiş değerlerdir.</p>
   <div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
     <table class="table table-sm">
-      <thead><tr><th>Hasat yılı</th><th class="text-right">Yağış mm</th><th class="text-right">kg/da karşılık</th><th class="text-right">İlkbahar mm</th><th class="text-right">Sonbahar mm</th><th class="text-right">Kış mm</th><th class="text-right">GDD5</th><th class="text-right">Sıcak gün</th></tr></thead>
+      <thead><tr><th>Hasat yılı</th><th class="text-right">Yağış (mm)</th><th class="text-right">kg/da karşılığı</th><th class="text-right">İlkbahar (mm)</th><th class="text-right">Sonbahar (mm)</th><th class="text-right">Kış (mm)</th><th class="text-right">Yazbaşı (mm)</th><th class="text-right">GDD5</th><th class="text-right">Sıcak gün</th></tr></thead>
       <tbody>
       {% for p in window %}
-        <tr><td>{{ p.year }}</td><td class="text-right">{{ p.rain_mm|floatformat:"0" }}</td><td class="text-right">{{ p.kg_da_equivalent|floatformat:"0" }}</td><td class="text-right">{{ p.spring_mm|floatformat:"0" }}</td><td class="text-right">{{ p.autumn_mm|floatformat:"0" }}</td><td class="text-right">{{ p.winter_mm|floatformat:"0" }}</td><td class="text-right">{{ p.gdd5_apr_jun|floatformat:"0" }}</td><td class="text-right">{{ p.hot_days }}</td></tr>
+        <tr><td>{{ p.year }}</td><td class="text-right">{{ p.rain_mm|floatformat:"0g" }}</td><td class="text-right">{{ p.kg_da_equivalent|floatformat:"0g" }}</td><td class="text-right">{{ p.spring_mm|floatformat:"0g" }}</td><td class="text-right">{{ p.autumn_mm|floatformat:"0g" }}</td><td class="text-right">{{ p.winter_mm|floatformat:"0g" }}</td><td class="text-right">{{ p.early_summer_mm|floatformat:"0g" }}</td><td class="text-right">{{ p.gdd5_apr_jun|floatformat:"0g" }}</td><td class="text-right">{{ p.hot_days }}</td></tr>
       {% empty %}
-        <tr><td colspan="8">İklim verisi yüklenmemiş.</td></tr>
+        <tr><td colspan="9">Bu istasyon için henüz iklim verisi yok.</td></tr>
       {% endfor %}
       </tbody>
     </table>
   </div>
+  {% endif %}
 </section>
 {% endblock %}

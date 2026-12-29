@@ -4,10 +4,10 @@
 <div class="flex items-center justify-between gap-3 flex-wrap mb-4">
   <h1 class="text-2xl font-bold">Parseller</h1>
   <div class="flex items-center gap-2 flex-wrap">
-    <div class="join">
-      <a class="btn btn-sm join-item {% if not kind %}btn-active{% endif %}" href="{% url 'parcels' %}">Tümü</a>
+    <div class="join" role="group" aria-label="Parsel türüne göre süz">
+      <a class="btn btn-sm join-item {% if not kind %}btn-active{% endif %}" href="{% url 'parcels' %}"{% if not kind %} aria-current="page"{% endif %}>Tümü</a>
       {% for value, label in kinds %}
-      <a class="btn btn-sm join-item {% if kind == value %}btn-active{% endif %}" href="{% url 'parcels' %}?kind={{ value }}">{{ label }}</a>
+      <a class="btn btn-sm join-item {% if kind == value %}btn-active{% endif %}" href="{% url 'parcels' %}?kind={{ value }}"{% if kind == value %} aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
     </div>
     <a class="btn btn-outline btn-sm" href="{% url 'blocks' %}">Bloklar</a>
@@ -18,27 +18,27 @@
 <div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
   <table class="table table-zebra table-sm">
     <thead>
-      <tr><th>Ada/parsel</th><th>Mevki</th><th>Blok</th><th>Nitelik</th><th class="text-right">Dönüm</th><th class="text-right">Rakım m</th><th class="text-right">Eğim %</th><th>Bakı</th><th class="text-right">Su m</th><th></th></tr>
+      <tr><th>Ada/parsel</th><th>Mevki</th><th>Blok</th><th>Nitelik</th><th class="text-right">Dönüm</th><th class="text-right">Rakım (m)</th><th class="text-right">Eğim (%)</th><th>Bakı</th><th class="text-right">Su (m)</th><th></th></tr>
     </thead>
     <tbody>
     {% for p in parcels %}
       <tr>
         <td><b>{{ p.cadastral_no }}</b></td>
-        <td>{{ p.locality }}</td>
+        <td>{{ p.locality|default:"—" }}</td>
         <td>{{ p.block.name|default:"—" }}</td>
         <td><span class="badge {% if p.kind == 'field' %}badge-success{% elif p.kind == 'meadow' %}badge-warning{% else %}badge-neutral{% endif %}">{{ p.get_kind_display }}</span></td>
-        <td class="text-right">{{ p.decare|floatformat:"-2" }}</td>
-        <td class="text-right">{{ p.elevation_m|floatformat:"0" }}</td>
+        <td class="text-right">{{ p.decare|floatformat:"-2g" }}</td>
+        <td class="text-right">{{ p.elevation_m|floatformat:"0g" }}</td>
         <td class="text-right">{{ p.slope_pct|floatformat:"2" }}</td>
         <td>{{ p.aspect|default:"—" }}</td>
-        <td class="text-right">{{ p.water_distance_m|floatformat:"0" }}</td>
-        <td><a class="link link-hover" href="{% url 'parcel_edit' p.pk %}">Düzenle</a></td>
+        <td class="text-right">{{ p.water_distance_m|floatformat:"0g" }}</td>
+        <td class="text-right whitespace-nowrap"><a class="link link-hover" href="{% url 'parcel_edit' p.pk %}">Düzenle</a></td>
       </tr>
     {% empty %}
-      <tr><td colspan="10">Kayıtlı parsel yok. Sağ üstteki “＋ Yeni parsel” ile ekleyebilirsin.</td></tr>
+      <tr><td colspan="10">{% if kind %}Bu nitelikte henüz parsel yok.{% else %}Henüz kayıtlı parseliniz yok. İlk parselinizi ekleyerek başlayabilirsiniz.{% endif %} <a class="link link-primary" href="{% url 'parcel_new' %}">＋ Yeni parsel</a></td></tr>
     {% endfor %}
     </tbody>
-    <tfoot><tr><th colspan="4">Toplam</th><th class="text-right">{{ total_decares|floatformat:"-2" }}</th><th colspan="5"></th></tr></tfoot>
+    <tfoot><tr><th colspan="4">Toplam</th><th class="text-right">{{ total_decares|floatformat:"-2g" }}</th><th colspan="5"></th></tr></tfoot>
   </table>
 </div>
 {% endblock %}

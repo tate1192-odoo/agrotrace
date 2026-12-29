@@ -1,34 +1,55 @@
 {% extends "core/base.html" %}
-{% block title %}{{ plural }}{% endblock %}
+{% load agrotrace %}
+{% block title %}Kayıtlar{% endblock %}
 {% block content %}
 <div class="flex items-center justify-between gap-3 flex-wrap mb-4">
-  <h1 class="text-2xl font-bold">{{ plural }}</h1>
-  <a class="btn btn-primary btn-sm" href="{% url 'record_new' kind %}">＋ Yeni {{ singular|lower }}</a>
+  <div>
+    <h1 class="text-2xl font-bold">Kayıtlar</h1>
+    <p class="text-sm opacity-70">Ekim, uygulama, hasat, maliyet ve norm kayıtlarınızı buradan yönetin.</p>
+  </div>
+  <div class="flex gap-2 flex-wrap">
+    <a class="btn btn-outline btn-sm" href="?format=csv">CSV indir</a>
+    <a class="btn btn-primary btn-sm" href="{% url 'record_new' kind %}">＋ Yeni {{ singular|lower }}</a>
+  </div>
 </div>
+
+<nav class="flex flex-wrap gap-1 mb-4" aria-label="Kayıt türleri">
+  {% for item in record_kinds %}
+  <a href="{% url 'record_list' item.kind %}" class="btn btn-sm {% if kind == item.kind %}btn-active btn-primary{% else %}btn-ghost{% endif %}"{% if kind == item.kind %} aria-current="page"{% endif %}>{{ item.plural }}</a>
+  {% endfor %}
+</nav>
 
 <div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
   <table class="table table-zebra table-sm">
     <thead>
       <tr>
         {% for c in columns %}<th class="{% if c.right %}text-right{% endif %}">{{ c.label }}</th>{% endfor %}
-        <th></th>
+        <th><span class="sr-only">İşlemler</span></th>
       </tr>
     </thead>
     <tbody>
     {% for row in rows %}
       <tr>
-        {% for cell in row.cells %}<td class="{% if cell.right %}text-right{% endif %}">{{ cell.value|default_if_none:"" }}</td>{% endfor %}
-        <td class="text-right">
+        {% for cell in row.cells %}
+        <td class="{% if cell.right %}text-right{% endif %}">
+          {% if cell.fmt == "money" %}{{ cell.value|money }}
+          {% elif cell.fmt == "num2" %}{{ cell.value|tr_num:"2" }}
+          {% elif cell.fmt == "num1" %}{{ cell.value|tr_num:"1" }}
+          {% elif cell.fmt == "area" %}{% if cell.value is not None %}{{ cell.value|floatformat:"-2g" }}{% endif %}
+          {% else %}{{ cell.value|default_if_none:"" }}{% endif %}
+        </td>
+        {% endfor %}
+        <td class="text-right whitespace-nowrap">
           <div class="flex gap-1 justify-end items-center">
             <a class="link link-hover" href="{% url 'record_edit' kind row.pk %}">Düzenle</a>
-            <form method="post" action="{% url 'record_delete' kind row.pk %}" onsubmit="return confirm('Silinsin mi?')">{% csrf_token %}
-              <button type="submit" class="btn btn-ghost btn-xs text-error">Sil</button>
+            <form method="post" action="{% url 'record_delete' kind row.pk %}" data-confirm="Bu {{ singular|lower }} kaydını silmek istediğinize emin misiniz? Bu işlem geri alınamaz.{% if kind == 'planting' %} Bağlı kayıtları varsa önce onları silmeniz gerekir.{% endif %}">{% csrf_token %}
+              <button type="submit" class="btn btn-ghost btn-xs text-error" aria-label="{{ singular }} kaydını sil">Sil</button>
             </form>
           </div>
         </td>
       </tr>
     {% empty %}
-      <tr><td colspan="{{ columns|length|add:1 }}">Kayıt yok. Sağ üstteki “＋ Yeni {{ singular|lower }}” ile ekle.</td></tr>
+      <tr><td colspan="{{ columns|length|add:1 }}">Henüz {{ plural|lower }} kaydınız yok. <a class="link link-primary" href="{% url 'record_new' kind %}">＋ Yeni {{ singular|lower }}</a> ile ekleyebilirsiniz.</td></tr>
     {% endfor %}
     </tbody>
   </table>

@@ -1,5 +1,5 @@
 {% extends "core/base.html" %}
-{% load static %}
+{% load static agrotrace %}
 {% block title %}{% if is_new %}Yeni {{ singular|lower }}{% else %}{{ singular }} düzenle{% endif %}{% endblock %}
 {% block content %}
 <div class="flex items-center justify-between gap-3 flex-wrap mb-4">
@@ -8,7 +8,7 @@
 </div>
 
 {% if crop_missing %}
-<div class="alert alert-warning mb-4"><span>Henüz ürün yok. Ekim veya norm kaydı için önce <a class="link" href="{% url 'crop_new' %}">ürün ekle</a>.</span></div>
+<div class="alert alert-warning mb-4"><span>{% if can_manage_crops %}Henüz ürün yok. Ekim veya norm kaydı için önce <a class="link" href="{% url 'crop_new' %}">ürün ekleyin</a>.{% else %}Henüz ürün yok. Ekim veya norm kaydı için yöneticinize başvurun.{% endif %}</span></div>
 {% endif %}
 
 <form method="post" class="card bg-base-100 border border-base-300 shadow-sm" novalidate>
@@ -38,16 +38,15 @@
     {% if related.applications %}
     <div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
       <table class="table table-zebra table-sm">
-        <thead><tr><th>Tarih</th><th>Tür</th><th>Kalem</th><th class="text-right">Miktar kg</th><th class="text-right">Tutar TL</th><th></th></tr></thead>
+        <thead><tr><th>Tarih</th><th>Tür</th><th>Girdi</th><th class="text-right">Miktar</th><th><span class="sr-only">İşlemler</span></th></tr></thead>
         <tbody>
         {% for a in related.applications %}
           <tr>
-            <td>{{ a.date|date:"Y-m-d"|default:"—" }}</td>
-            <td>{{ a.get_kind_display }}</td>
-            <td>{{ a.item|default:"—" }}</td>
-            <td class="text-right">{{ a.quantity_kg|default_if_none:"" }}</td>
-            <td class="text-right">{{ a.amount_try|default_if_none:"" }}</td>
-            <td class="text-right"><a href="{% url 'record_edit' 'application' a.pk %}">Düzenle</a></td>
+            <td>{{ a.date|date:"d.m.Y"|default:"—" }}</td>
+            <td>{{ a.product.get_kind_display }}</td>
+            <td>{{ a.product.name|default:"—" }}</td>
+            <td class="text-right">{{ a.quantity|tr_num:"2" }} {{ a.unit_display }}</td>
+            <td class="text-right"><a class="link link-hover" href="{% url 'record_edit' 'application' a.pk %}">Düzenle</a></td>
           </tr>
         {% endfor %}
         </tbody>
@@ -66,15 +65,15 @@
     {% if related.harvests %}
     <div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
       <table class="table table-zebra table-sm">
-        <thead><tr><th>Tarih</th><th class="text-right">kg/da</th><th class="text-right">Toplam kg</th><th class="text-right">Gelir TL</th><th></th></tr></thead>
+        <thead><tr><th>Tarih</th><th class="text-right">Verim (kg/da)</th><th class="text-right">Toplam (kg)</th><th class="text-right">Gelir</th><th><span class="sr-only">İşlemler</span></th></tr></thead>
         <tbody>
         {% for h in related.harvests %}
           <tr>
-            <td>{{ h.date|date:"Y-m-d"|default:"—" }}</td>
-            <td class="text-right">{{ h.kg_per_da|default_if_none:"" }}</td>
-            <td class="text-right">{{ h.total_kg|default_if_none:"" }}</td>
-            <td class="text-right">{{ h.revenue_try|default_if_none:"" }}</td>
-            <td class="text-right"><a href="{% url 'record_edit' 'harvest' h.pk %}">Düzenle</a></td>
+            <td>{{ h.date|date:"d.m.Y"|default:"—" }}</td>
+            <td class="text-right">{{ h.kg_per_da|tr_num:"2" }}</td>
+            <td class="text-right">{{ h.total_kg|tr_num:"2" }}</td>
+            <td class="text-right">{{ h.revenue_try|money }}</td>
+            <td class="text-right"><a class="link link-hover" href="{% url 'record_edit' 'harvest' h.pk %}">Düzenle</a></td>
           </tr>
         {% endfor %}
         </tbody>
@@ -93,15 +92,15 @@
     {% if related.costs %}
     <div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
       <table class="table table-zebra table-sm">
-        <thead><tr><th>Tarih</th><th>Kalem</th><th>Miktar</th><th class="text-right">Tutar TL</th><th></th></tr></thead>
+        <thead><tr><th>Tarih</th><th>Kalem</th><th class="text-right">Miktar</th><th class="text-right">Tutar</th><th><span class="sr-only">İşlemler</span></th></tr></thead>
         <tbody>
         {% for c in related.costs %}
           <tr>
-            <td>{{ c.date|date:"Y-m-d"|default:"—" }}</td>
+            <td>{{ c.date|date:"d.m.Y"|default:"—" }}</td>
             <td>{{ c.item }}</td>
-            <td>{{ c.quantity|default_if_none:"" }} {{ c.unit }}</td>
-            <td class="text-right">{{ c.amount_try|default_if_none:"" }}</td>
-            <td class="text-right"><a href="{% url 'record_edit' 'cost' c.pk %}">Düzenle</a></td>
+            <td class="text-right">{{ c.quantity|tr_num:"2" }} {{ c.unit|unit_symbol }}</td>
+            <td class="text-right">{{ c.amount_try|money }}</td>
+            <td class="text-right"><a class="link link-hover" href="{% url 'record_edit' 'cost' c.pk %}">Düzenle</a></td>
           </tr>
         {% endfor %}
         </tbody>

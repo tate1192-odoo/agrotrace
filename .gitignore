@@ -1,7 +1,14 @@
 .venv/
+node_modules/
 __pycache__/
 *.pyc
 .env
+.env.*
+!.env.example
+.ruff_cache/
+.pytest_cache/
 staticfiles/
-veri/*.csv
+veri/
+sample/*.local.csv
 db.sqlite3
+*.log

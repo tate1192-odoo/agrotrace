@@ -1,5 +1,6 @@
 """AgroTrace — Django settings (prototype)."""
 import os
+import secrets
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -11,13 +12,23 @@ load_dotenv(BASE_DIR / ".env")
 
 DEBUG = os.environ.get("DEBUG", "0") == "1"
 
+# Reject the example / previously committed placeholder keys.
+PLACEHOLDER_SECRET_KEYS = {
+    "buraya-rastgele-bir-anahtar",
+    "prototip-uzunyayla-secret-key-degistir",
+    "dev-only-insecure-secret-key",
+    "change-me",
+}
 SECRET_KEY = os.environ.get("SECRET_KEY", "").strip()
-if not SECRET_KEY:
+if not SECRET_KEY or SECRET_KEY in PLACEHOLDER_SECRET_KEYS:
     if not DEBUG:
         raise ImproperlyConfigured(
-            "SECRET_KEY must be set when DEBUG=0. Copy .env.example to .env and fill it in."
+            "SECRET_KEY must be set to a unique random value when DEBUG=0. "
+            "Copy .env.example to .env and fill it in."
         )
-    SECRET_KEY = "dev-only-insecure-secret-key"
+    # Debug without a configured key: use an ephemeral random key instead of a
+    # predictable placeholder (sessions reset when the process restarts).
+    SECRET_KEY = secrets.token_urlsafe(50)
 
 ALLOWED_HOSTS = [h.strip() for h in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]").split(",") if h.strip()]
 
@@ -108,6 +119,17 @@ SESSION_COOKIE_AGE = 60 * 60 * 24 * 30
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+X_FRAME_OPTIONS = "DENY"
+
+# Login throttling uses the default cache (5 failed attempts / 15 minutes).
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "agrotrace",
+    }
+}
 
 # Reverse proxy / production (nginx + Cloudflare) — .env'den yonetilir
 CSRF_TRUSTED_ORIGINS = [
@@ -120,6 +142,11 @@ if os.environ.get("COOKIE_SECURE", "0") == "1":
     CSRF_COOKIE_SECURE = True
 
 
+def _admin_perm(permission):
+    """Show an admin sidebar item only when the user can view that model."""
+    return lambda request: request.user.has_perm(permission)
+
+
 UNFOLD = {
     "SITE_TITLE": "AgroTrace Yönetim",
     "SITE_HEADER": "AgroTrace",
@@ -130,29 +157,30 @@ UNFOLD = {
             {
                 "title": "Kayıtlar",
                 "items": [
-                    {"title": "Kullanıcılar", "icon": "group", "link": reverse_lazy("admin:core_user_changelist")},
-                    {"title": "Parseller", "icon": "landscape", "link": reverse_lazy("admin:core_parcel_changelist")},
-                    {"title": "Ekimler", "icon": "grass", "link": reverse_lazy("admin:core_planting_changelist")},
-                    {"title": "Normlar", "icon": "calculate", "link": reverse_lazy("admin:core_norm_changelist")},
-                    {"title": "Uygulamalar", "icon": "vaccines", "link": reverse_lazy("admin:core_application_changelist")},
-                    {"title": "Hasatlar", "icon": "agriculture", "link": reverse_lazy("admin:core_harvest_changelist")},
-                    {"title": "Maliyetler", "icon": "payments", "link": reverse_lazy("admin:core_cost_changelist")},
-                    {"title": "Bloklar", "icon": "grid_view", "link": reverse_lazy("admin:core_block_changelist")},
-                    {"title": "Ölçümler", "icon": "thermostat", "link": reverse_lazy("admin:core_measurement_changelist")},
-                    {"title": "Belgeler", "icon": "description", "link": reverse_lazy("admin:core_document_changelist")},
-                    {"title": "Günlük iklim", "icon": "cloud", "link": reverse_lazy("admin:core_dailyclimate_changelist")},
-                    {"title": "Toprak iklimi", "icon": "waves", "link": reverse_lazy("admin:core_hourlysoilclimate_changelist")},
+                    {"title": "Kullanıcılar", "icon": "group", "link": reverse_lazy("admin:core_user_changelist"), "permission": _admin_perm("core.view_user")},
+                    {"title": "Parseller", "icon": "landscape", "link": reverse_lazy("admin:core_parcel_changelist"), "permission": _admin_perm("core.view_parcel")},
+                    {"title": "Ekimler", "icon": "grass", "link": reverse_lazy("admin:core_planting_changelist"), "permission": _admin_perm("core.view_planting")},
+                    {"title": "Normlar", "icon": "calculate", "link": reverse_lazy("admin:core_norm_changelist"), "permission": _admin_perm("core.view_norm")},
+                    {"title": "Uygulamalar", "icon": "vaccines", "link": reverse_lazy("admin:core_application_changelist"), "permission": _admin_perm("core.view_application")},
+                    {"title": "Hasatlar", "icon": "agriculture", "link": reverse_lazy("admin:core_harvest_changelist"), "permission": _admin_perm("core.view_harvest")},
+                    {"title": "Maliyetler", "icon": "payments", "link": reverse_lazy("admin:core_cost_changelist"), "permission": _admin_perm("core.view_cost")},
+                    {"title": "Bloklar", "icon": "grid_view", "link": reverse_lazy("admin:core_block_changelist"), "permission": _admin_perm("core.view_block")},
+                    {"title": "Ölçümler", "icon": "thermostat", "link": reverse_lazy("admin:core_measurement_changelist"), "permission": _admin_perm("core.view_measurement")},
+                    {"title": "Belgeler", "icon": "description", "link": reverse_lazy("admin:core_document_changelist"), "permission": _admin_perm("core.view_document")},
+                    {"title": "Günlük iklim", "icon": "cloud", "link": reverse_lazy("admin:core_dailyclimate_changelist"), "permission": _admin_perm("core.view_dailyclimate")},
+                    {"title": "Toprak iklimi", "icon": "waves", "link": reverse_lazy("admin:core_hourlysoilclimate_changelist"), "permission": _admin_perm("core.view_hourlysoilclimate")},
                 ],
             },
             {
                 "title": "Tanımlar",
                 "separator": True,
                 "items": [
-                    {"title": "Ürünler", "icon": "eco", "link": reverse_lazy("admin:core_crop_changelist")},
-                    {"title": "Bakı yönleri", "icon": "explore", "link": reverse_lazy("admin:core_aspect_changelist")},
-                    {"title": "Gübreler", "icon": "compost", "link": reverse_lazy("admin:core_fertilizer_changelist")},
-                    {"title": "Mevkiler", "icon": "location_on", "link": reverse_lazy("admin:core_locality_changelist")},
-                    {"title": "Su kaynakları", "icon": "water_drop", "link": reverse_lazy("admin:core_watersource_changelist")},
+                    {"title": "Ürünler", "icon": "eco", "link": reverse_lazy("admin:core_crop_changelist"), "permission": _admin_perm("core.view_crop")},
+                    {"title": "Girdiler", "icon": "inventory_2", "link": reverse_lazy("admin:core_inputitem_changelist"), "permission": _admin_perm("core.view_inputitem")},
+                    {"title": "Bakı yönleri", "icon": "explore", "link": reverse_lazy("admin:core_aspect_changelist"), "permission": _admin_perm("core.view_aspect")},
+                    {"title": "Gübreler", "icon": "compost", "link": reverse_lazy("admin:core_fertilizer_changelist"), "permission": _admin_perm("core.view_fertilizer")},
+                    {"title": "Mevkiler", "icon": "location_on", "link": reverse_lazy("admin:core_locality_changelist"), "permission": _admin_perm("core.view_locality")},
+                    {"title": "Su kaynakları", "icon": "water_drop", "link": reverse_lazy("admin:core_watersource_changelist"), "permission": _admin_perm("core.view_watersource")},
                 ],
             },
         ],

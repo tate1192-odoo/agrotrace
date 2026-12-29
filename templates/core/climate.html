@@ -2,27 +2,47 @@
 {% block title %}İklim{% endblock %}
 {% block content %}
 <div class="flex items-end justify-between gap-3 flex-wrap mb-4">
-  <h1 class="text-2xl font-bold">İklim verisi <span class="text-sm font-normal opacity-60">ortak referans — bütün kullanıcılar aynı veriyi okur</span></h1>
+  <div>
+    <h1 class="text-2xl font-bold">İklim verisi</h1>
+    <p class="text-sm opacity-70">Tüm kullanıcılar aynı istasyon verilerini görüntüler.</p>
+  </div>
+  {% if stations %}
   <form method="get" class="flex items-end gap-2">
-    <label class="form-control" for="station">
-      <span class="label-text text-xs opacity-70">İstasyon</span>
-      <select name="station" id="station" class="select select-bordered select-sm" onchange="this.form.submit()">
+    <label class="flex flex-col gap-1" for="station">
+      <span class="text-xs opacity-70">İstasyon</span>
+      <select name="station" id="station" class="select select-sm" onchange="this.form.submit()">
         {% for s in stations %}<option value="{{ s.station }}" {% if s.station == station %}selected{% endif %}>{{ s.station }}</option>{% endfor %}
       </select>
     </label>
+    <noscript><button class="btn btn-sm" type="submit">Göster</button></noscript>
   </form>
+  {% endif %}
 </div>
 
-<div class="grid grid-cols-2 gap-3 mb-6">
+{% if not stations %}
+<div class="alert mb-4"><span>Henüz iklim verisi yüklenmedi. Yöneticinizden iklim verisini yüklemesini isteyebilirsiniz.</span></div>
+{% endif %}
+
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
   <div class="card bg-base-100 border border-base-300"><div class="card-body p-4 gap-1">
     <span class="text-xs uppercase tracking-wide opacity-60">Günlük kayıt</span>
-    <span class="text-2xl font-bold">{{ stations.0.records|default:"0" }}</span>
-    <span class="text-xs opacity-60">istasyon başına (1991-2026)</span>
+    <span class="text-2xl font-bold">{{ station_info.records|default:"0" }}</span>
+    <span class="text-xs opacity-60">{% if station_info %}{{ station_info.first|date:"d.m.Y" }} – {{ station_info.last|date:"d.m.Y" }}{% else %}veri yok{% endif %}</span>
   </div></div>
   <div class="card bg-base-100 border border-base-300"><div class="card-body p-4 gap-1">
     <span class="text-xs uppercase tracking-wide opacity-60">Saatlik toprak</span>
     <span class="text-2xl font-bold">{{ hourly_count }}</span>
-    <span class="text-xs opacity-60">kayıt (2016-2026)</span>
+    <span class="text-xs opacity-60">{% if station %}{{ station }} istasyonu{% else %}veri yok{% endif %}</span>
+  </div></div>
+  <div class="card bg-base-100 border border-base-300"><div class="card-body p-4 gap-1">
+    <span class="text-xs uppercase tracking-wide opacity-60">İstasyon</span>
+    <span class="text-2xl font-bold">{{ stations|length }}</span>
+    <span class="text-xs opacity-60">iklim verisi seti</span>
+  </div></div>
+  <div class="card bg-base-100 border border-base-300"><div class="card-body p-4 gap-1">
+    <span class="text-xs uppercase tracking-wide opacity-60">Verim penceresi</span>
+    <span class="text-2xl font-bold">{{ window|length }}</span>
+    <span class="text-xs opacity-60">yıllık kayıt</span>
   </div></div>
 </div>
 
@@ -33,7 +53,7 @@
       <thead><tr><th>İstasyon</th><th class="text-right">Kayıt</th><th>Başlangıç</th><th>Bitiş</th></tr></thead>
       <tbody>
       {% for i in stations %}
-        <tr><td><b>{{ i.station }}</b></td><td class="text-right">{{ i.records }}</td><td>{{ i.first|date:"j M Y" }}</td><td>{{ i.last|date:"j M Y" }}</td></tr>
+        <tr><td><b>{{ i.station }}</b></td><td class="text-right">{{ i.records|floatformat:"0g" }}</td><td>{{ i.first|date:"d.m.Y" }}</td><td>{{ i.last|date:"d.m.Y" }}</td></tr>
       {% empty %}
         <tr><td colspan="4">Veri yok.</td></tr>
       {% endfor %}
@@ -43,18 +63,18 @@
 </section>
 
 <section>
-  <h2 class="text-lg font-semibold mb-2">Verim penceresi — {{ station }} istasyonu, kalibre</h2>
+  <h2 class="text-lg font-semibold mb-2">Verim penceresi · {{ station|default:"İstasyon" }}</h2>
   {% if not calibration %}
-  <div class="alert"><span>{{ station }} için kalibrasyon tanımlı değil (kalibre olanlar: {{ calibrated_stations|join:", " }}).</span></div>
+  <div class="alert"><span>{% if station %}{{ station }} için verim penceresi tanımlı değil.{% else %}İstasyon seçilmedi.{% endif %}{% if calibrated_stations %} Verim penceresi bulunan istasyonlar: {{ calibrated_stations|join:", " }}.{% endif %}</span></div>
   {% else %}
   <div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
     <table class="table table-sm">
-      <thead><tr><th>Hasat yılı</th><th class="text-right">Yağış mm</th><th class="text-right">kg/da</th><th class="text-right">İlkbahar</th><th class="text-right">Sonbahar</th><th class="text-right">Kış</th><th class="text-right">Yazbaşı</th><th class="text-right">GDD5</th><th class="text-right">Sıcak gün</th></tr></thead>
+      <thead><tr><th>Hasat yılı</th><th class="text-right">Yağış (mm)</th><th class="text-right">kg/da karşılığı</th><th class="text-right">İlkbahar (mm)</th><th class="text-right">Sonbahar (mm)</th><th class="text-right">Kış (mm)</th><th class="text-right">Yazbaşı (mm)</th><th class="text-right">GDD5</th><th class="text-right">Sıcak gün</th></tr></thead>
       <tbody>
       {% for p in window %}
-        <tr><td>{{ p.year }}</td><td class="text-right">{{ p.rain_mm|floatformat:"0" }}</td><td class="text-right">{{ p.kg_da_equivalent|floatformat:"0" }}</td><td class="text-right">{{ p.spring_mm|floatformat:"0" }}</td><td class="text-right">{{ p.autumn_mm|floatformat:"0" }}</td><td class="text-right">{{ p.winter_mm|floatformat:"0" }}</td><td class="text-right">{{ p.early_summer_mm|floatformat:"0" }}</td><td class="text-right">{{ p.gdd5_apr_jun|floatformat:"0" }}</td><td class="text-right">{{ p.hot_days }}</td></tr>
+        <tr><td>{{ p.year }}</td><td class="text-right">{{ p.rain_mm|floatformat:"0g" }}</td><td class="text-right">{{ p.kg_da_equivalent|floatformat:"0g" }}</td><td class="text-right">{{ p.spring_mm|floatformat:"0g" }}</td><td class="text-right">{{ p.autumn_mm|floatformat:"0g" }}</td><td class="text-right">{{ p.winter_mm|floatformat:"0g" }}</td><td class="text-right">{{ p.early_summer_mm|floatformat:"0g" }}</td><td class="text-right">{{ p.gdd5_apr_jun|floatformat:"0g" }}</td><td class="text-right">{{ p.hot_days }}</td></tr>
       {% empty %}
-        <tr><td colspan="9">İklim penceresi boş — önce seed_climate çalıştırılmalı.</td></tr>
+        <tr><td colspan="9">Bu istasyon için henüz iklim penceresi verisi yok.</td></tr>
       {% endfor %}
       </tbody>
     </table>

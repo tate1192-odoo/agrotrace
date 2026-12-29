@@ -3,6 +3,7 @@
    (requires node-only at build time; compiled CSS is committed.) */
 @import "tailwindcss";
 @source "../templates";
+@source "../core/forms.py";
 @source "../static/core/js";
 
 @plugin "daisyui" {

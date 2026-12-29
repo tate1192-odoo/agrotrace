@@ -1,21 +1,44 @@
+import os
+import shutil
+import tempfile
 from datetime import date
 from decimal import Decimal
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
 
-from django.core.exceptions import ValidationError
+from django.conf import settings
+from django.core.exceptions import FieldDoesNotExist, ValidationError
 from django.core.cache import cache
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.contrib.auth.forms import ReadOnlyPasswordHashWidget
+from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from . import climate
-from .forms import ApplicationForm, CostForm, NormForm, ParcelForm, PlantingForm
+from .forms import ApplicationForm, CostForm, HarvestForm, NormForm, ParcelForm, PlantingForm
 from .admin import AgroUserChangeForm, AgroUserCreationForm
 from .models import (
-    Application, Aspect, Block, Crop, DailyClimate, Document, Fertilizer,
-    Harvest, Locality, Measurement, Norm, Parcel, Planting, User, WaterSource,
+    Application, Aspect, Block, Cost, Crop, DailyClimate, Document, Fertilizer,
+    Harvest, InputItem, Locality, Measurement, Norm, Parcel, Planting, User,
+    WaterSource,
 )
+
+
+def get_product(name, kind=InputItem.Kind.OTHER, unit=None):
+    """Return (or create) a shared input item for tests."""
+    item = InputItem.objects.filter(name__iexact=name).first()
+    if item is None:
+        item = InputItem.objects.create(
+            name=name,
+            kind=kind,
+            default_unit=unit or InputItem.default_unit_for_kind(kind),
+        )
+    return item
 
 
 class UserScopedFormTests(TestCase):
@@ -71,7 +94,9 @@ class UserScopedFormTests(TestCase):
         form = ApplicationForm(
             data={
                 "planting": self.other_planting.pk,
-                "kind": Application.Kind.FERTILIZER,
+                "date": "2027-05-01",
+                "product": get_product("DAP", InputItem.Kind.FERTILIZER).pk,
+                "rate_per_da": "1",
             },
             user=self.user,
         )
@@ -83,6 +108,9 @@ class CropCatalogueTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("5550000010", "secret", name="Onuncu")
         self.other_user = User.objects.create_user("5550000011", "secret", name="Onbirinci")
+        self.staff = User.objects.create_user(
+            "5550000019", "secret", name="Yönetici", is_staff=True, is_superuser=True
+        )
         self.parcel = Parcel.objects.create(user=self.user, cadastral_no="10/1", decare=10)
         self.crop = Crop.objects.get_or_create(name="nohut")[0]
 
@@ -107,19 +135,19 @@ class CropCatalogueTests(TestCase):
         self.assertContains(response, "buğday")
 
     def test_crop_create_via_view_normalizes_and_saves(self):
-        self.client.force_login(self.user)
+        self.client.force_login(self.staff)
         response = self.client.post(reverse("crop_new"), {"name": "  Soya  "})
         self.assertRedirects(response, reverse("crops"))
         self.assertTrue(Crop.objects.filter(name="soya").exists())
 
     def test_crop_create_duplicate_name_shows_error(self):
-        self.client.force_login(self.user)
+        self.client.force_login(self.staff)
         response = self.client.post(reverse("crop_new"), {"name": " NOHUT "})
         self.assertEqual(response.status_code, 200)
         self.assertIn("name", response.context["form"].errors)
 
     def test_crop_edit_via_view(self):
-        self.client.force_login(self.user)
+        self.client.force_login(self.staff)
         response = self.client.post(
             reverse("crop_edit", args=[self.crop.pk]),
             {"name": " Kırmızı Nohut "},
@@ -130,24 +158,55 @@ class CropCatalogueTests(TestCase):
 
     def test_crop_delete_unused(self):
         extra = Crop.objects.create(name="fiğ")
-        self.client.force_login(self.user)
+        self.client.force_login(self.staff)
         response = self.client.post(reverse("crop_delete", args=[extra.pk]))
         self.assertRedirects(response, reverse("crops"))
         self.assertFalse(Crop.objects.filter(pk=extra.pk).exists())
 
     def test_crop_delete_in_use_is_blocked(self):
         Planting.objects.create(parcel=self.parcel, year=2027, crop=self.crop)
-        self.client.force_login(self.user)
+        self.client.force_login(self.staff)
         response = self.client.post(reverse("crop_delete", args=[self.crop.pk]), follow=True)
         self.assertTrue(Crop.objects.filter(pk=self.crop.pk).exists())
         self.assertContains(response, "silinemez")
 
     def test_crop_delete_in_norm_is_blocked(self):
-        Norm.objects.create(user=self.user, year=2027, crop=self.crop, item="tohum", rate_kg_da=12)
-        self.client.force_login(self.user)
+        Norm.objects.create(user=self.user, year=2027, crop=self.crop, date=date(2027, 1, 15), product=get_product("tohum", InputItem.Kind.SEED), rate_per_da=12)
+        self.client.force_login(self.staff)
         response = self.client.post(reverse("crop_delete", args=[self.crop.pk]))
         self.assertRedirects(response, reverse("crops"))
         self.assertTrue(Crop.objects.filter(pk=self.crop.pk).exists())
+
+    def test_standard_user_can_only_read_crop_catalogue(self):
+        extra = Crop.objects.create(name="fiğ")
+        self.client.force_login(self.user)
+        listing = self.client.get(reverse("crops"))
+        self.assertEqual(listing.status_code, 200)
+        self.assertContains(listing, "yalnızca görüntüleyebilirsiniz")
+        self.assertNotContains(listing, reverse("crop_new"))
+        self.assertEqual(self.client.get(reverse("crop_new")).status_code, 403)
+        self.assertEqual(self.client.post(reverse("crop_new"), {"name": "soya"}).status_code, 403)
+        self.assertEqual(self.client.get(reverse("crop_edit", args=[self.crop.pk])).status_code, 403)
+        self.assertEqual(self.client.post(reverse("crop_edit", args=[self.crop.pk]), {"name": "x"}).status_code, 403)
+        self.assertEqual(self.client.post(reverse("crop_delete", args=[extra.pk])).status_code, 403)
+        self.assertTrue(Crop.objects.filter(pk=extra.pk).exists())
+
+    def test_crop_counts_are_scoped_to_requesting_user(self):
+        Planting.objects.create(parcel=self.parcel, year=2027, crop=self.crop)
+        Norm.objects.create(user=self.user, year=2027, crop=self.crop, date=date(2027, 1, 15), product=get_product("tohum", InputItem.Kind.SEED), rate_per_da=12)
+        other_parcel = Parcel.objects.create(user=self.other_user, cadastral_no="11/1", decare=5)
+        Planting.objects.create(parcel=other_parcel, year=2027, crop=self.crop)
+        Norm.objects.create(user=self.other_user, year=2027, crop=self.crop, date=date(2027, 1, 15), product=get_product("tohum", InputItem.Kind.SEED), rate_per_da=8)
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("crops"))
+        row = next(c for c in response.context["crops"] if c.pk == self.crop.pk)
+        self.assertEqual(row.planting_count, 1)
+        self.assertEqual(row.norm_count, 1)
+        self.client.force_login(self.other_user)
+        response = self.client.get(reverse("crops"))
+        row = next(c for c in response.context["crops"] if c.pk == self.crop.pk)
+        self.assertEqual(row.planting_count, 1)
+        self.assertEqual(row.norm_count, 1)
 
 
 class BlockCatalogueTests(TestCase):
@@ -286,9 +345,9 @@ class PlantingFormUXTests(TestCase):
             data={
                 "year": 2027,
                 "crop": "",
-                "item": "tohum",
-                "kind": Norm.Kind.SEED,
-                "rate_kg_da": "12",
+                "date": "2027-03-01",
+                "product": get_product("tohum", InputItem.Kind.SEED).pk,
+                "rate_per_da": "12",
             },
             user=self.user,
         )
@@ -298,7 +357,7 @@ class PlantingFormUXTests(TestCase):
     def test_planting_list_uses_parcel_decare_and_hides_variety(self):
         Planting.objects.create(
             parcel=self.parcel, year=2027, crop=self.crop,
-            decare=Decimal("99"), variety="eski çeşit",
+            variety="eski çeşit",
         )
         self.client.force_login(self.user)
         response = self.client.get(reverse("record_list", args=["planting"]))
@@ -333,8 +392,8 @@ class PlantingFormUXTests(TestCase):
     def test_planting_edit_shows_related_records_and_prefills_new_child(self):
         planting = Planting.objects.create(parcel=self.parcel, year=2027, crop=self.crop)
         application = Application.objects.create(
-            planting=planting, date="2027-05-01", kind=Application.Kind.FERTILIZER,
-            item="DAP",
+            planting=planting, date=date(2027, 5, 1),
+            product=get_product("DAP", InputItem.Kind.FERTILIZER),
         )
         self.client.force_login(self.user)
         edit = self.client.get(reverse("record_edit", args=["planting", planting.pk]))
@@ -417,7 +476,8 @@ class ValidationTests(TestCase):
 
     def test_invalid_harvest_moisture_is_rejected(self):
         harvest = Harvest(
-            planting=self.planting, moisture_pct=101
+            planting=self.planting, date=date(2027, 8, 1),
+            total_kg=100, moisture_pct=101,
         )
         self.assertFieldError(harvest, "moisture_pct")
 
@@ -426,8 +486,9 @@ class ValidationTests(TestCase):
             user=self.user,
             year=2027,
             crop=self.crop,
-            item="tohum",
-            rate_kg_da=12,
+            date=date(2027, 1, 1),
+            product=get_product("tohum", InputItem.Kind.SEED),
+            rate_per_da=12,
             unit_price=Decimal("-1"),
         )
         self.assertFieldError(norm, "unit_price")
@@ -436,7 +497,7 @@ class ValidationTests(TestCase):
         application = Application(
             planting=self.planting,
             date=date(2027, 3, 1),
-            kind=Application.Kind.FERTILIZER,
+            product=get_product("DAP", InputItem.Kind.FERTILIZER),
         )
         self.assertFieldError(application, "date")
 
@@ -444,12 +505,12 @@ class ValidationTests(TestCase):
         application = Application(
             planting=self.planting,
             date=date(2027, 9, 1),
-            kind=Application.Kind.FERTILIZER,
+            product=get_product("DAP", InputItem.Kind.FERTILIZER),
         )
         self.assertFieldError(application, "date")
 
     def test_harvest_before_planting_is_rejected(self):
-        harvest = Harvest(planting=self.planting, date=date(2027, 3, 1))
+        harvest = Harvest(planting=self.planting, date=date(2027, 3, 1), total_kg=100)
         self.assertFieldError(harvest, "date")
 
     def test_cost_accepts_date(self):
@@ -530,21 +591,29 @@ class NormDuplicateTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("5550000004", "secret", name="Dördüncü")
         self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.tohum = get_product("tohum", InputItem.Kind.SEED)
         self.norm = Norm.objects.create(
-            user=self.user, year=2027, crop=self.crop, item="tohum", rate_kg_da=12
+            user=self.user, year=2027, crop=self.crop, date=date(2027, 3, 1),
+            product=self.tohum, rate_per_da=12,
         )
 
     def test_duplicate_norm_is_rejected_by_form(self):
         form = NormForm(
-            data={"year": 2027, "crop": self.crop.pk, "item": "tohum", "kind": Norm.Kind.SEED, "rate_kg_da": 15},
+            data={
+                "year": 2027, "crop": self.crop.pk, "date": "2027-03-01",
+                "product": self.tohum.pk, "rate_per_da": 15,
+            },
             user=self.user,
         )
         self.assertFalse(form.is_valid())
-        self.assertIn("item", form.errors)
+        self.assertIn("product", form.errors)
 
     def test_editing_same_norm_is_allowed(self):
         form = NormForm(
-            data={"year": 2027, "crop": self.crop.pk, "item": "tohum", "kind": Norm.Kind.SEED, "rate_kg_da": 18},
+            data={
+                "year": 2027, "crop": self.crop.pk, "date": "2027-03-01",
+                "product": self.tohum.pk, "rate_per_da": 18,
+            },
             instance=self.norm,
             user=self.user,
         )
@@ -554,7 +623,10 @@ class NormDuplicateTests(TestCase):
         self.client.force_login(self.user)
         response = self.client.post(
             "/data/norm/new/",
-            {"year": 2027, "crop": self.crop.pk, "item": "tohum", "kind": Norm.Kind.SEED, "rate_kg_da": 15},
+            {
+                "year": 2027, "crop": self.crop.pk, "date": "2027-03-01",
+                "product": self.tohum.pk, "rate_per_da": 15,
+            },
         )
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.context["form"].errors)
@@ -567,11 +639,12 @@ class OrderListTests(TestCase):
         self.parcel = Parcel.objects.create(user=self.user, cadastral_no="40/1", decare=Decimal("30.50"))
         self.crop = Crop.objects.get_or_create(name="nohut")[0]
         self.planting = Planting.objects.create(
-            parcel=self.parcel, year=2027, crop=self.crop, decare=Decimal("99.00")
+            parcel=self.parcel, year=2027, crop=self.crop
         )
         self.norm = Norm.objects.create(
-            user=self.user, year=2027, crop=self.crop, item="tohum",
-            rate_kg_da=Decimal("12.50"), unit_price=Decimal("100.00"),
+            user=self.user, year=2027, crop=self.crop, date=date(2027, 3, 1),
+            product=get_product("tohum", InputItem.Kind.SEED),
+            rate_per_da=Decimal("12.50"), unit_price=Decimal("100.00"),
         )
 
     def test_order_list_uses_decimal_and_crop_row(self):
@@ -598,8 +671,10 @@ class OrderListTests(TestCase):
     def test_another_users_crop_norm_not_in_order(self):
         other_parcel = Parcel.objects.create(user=self.other, cadastral_no="41/1", decare=10)
         Planting.objects.create(parcel=other_parcel, year=2027, crop=self.crop)
-        Norm.objects.create(user=self.other, year=2027, crop=self.crop, item="tohum",
-                            rate_kg_da=Decimal("5"), unit_price=Decimal("10"))
+        Norm.objects.create(user=self.other, year=2027, crop=self.crop,
+                            date=date(2027, 3, 1),
+                            product=get_product("tohum", InputItem.Kind.SEED),
+                            rate_per_da=Decimal("5"), unit_price=Decimal("10"))
         self.client.force_login(self.user)
         response = self.client.get(reverse("order_list"), {"year": 2027})
         self.assertEqual(len(response.context["rows"]), 1)
@@ -636,7 +711,8 @@ class ClimateWindowTests(TestCase):
 
     def test_pick_station_prefers_calibrated_cell(self):
         self.assertEqual(climate.pick_station(["karakuyu", "merkez"]), "merkez")
-        self.assertEqual(climate.pick_station(["karakuyu"]), "merkez")
+        self.assertIsNone(climate.pick_station(["karakuyu"]))
+        self.assertIsNone(climate.pick_station([]))
 
     def test_dashboard_and_climate_pages_render(self):
         user = User.objects.create_user("5550000050", "secret", name="Elli")
@@ -650,6 +726,17 @@ class ClimateWindowTests(TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertEqual(page.context["window"], [])
         self.assertIsNone(page.context["calibration"])
+
+    def test_dashboard_without_calibrated_cell_does_not_fall_back_to_merkez(self):
+        user = User.objects.create_user("5550000051", "secret", name="ElliBir")
+        Parcel.objects.create(user=user, cadastral_no="51/1", decare=5, climate_cell="karakuyu")
+        self.client.force_login(user)
+        response = self.client.get(reverse("dashboard"))
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.context["window_station"])
+        self.assertEqual(response.context["window"], [])
+        self.assertIsNone(response.context["window_calibration"])
+        self.assertContains(response, "uygun iklim hücresi tanımlı değil")
 
 
 class DefinitionCatalogueTests(TestCase):
@@ -792,6 +879,7 @@ class AdminPagesTests(TestCase):
             "admin:core_fertilizer_changelist",
             "admin:core_locality_changelist",
             "admin:core_watersource_changelist",
+            "admin:core_inputitem_changelist",
         ):
             response = self.client.get(reverse(name))
             self.assertEqual(response.status_code, 200, name)
@@ -800,3 +888,965 @@ class AdminPagesTests(TestCase):
         self.client.force_login(self.admin_user)
         response = self.client.get(reverse("admin:core_planting_changelist"))
         self.assertEqual(response.status_code, 200)
+
+
+class SeedDemoTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.output = StringIO()
+        call_command("seed_demo", year=2026, stdout=cls.output)
+        cls.admin = User.objects.get(phone="5550000000")
+        cls.standard = User.objects.get(phone="5550000001")
+
+    def _counts(self):
+        return {
+            "users": User.objects.count(),
+            "parcels": Parcel.objects.count(),
+            "plantings": Planting.objects.count(),
+            "norms": Norm.objects.count(),
+            "applications": Application.objects.count(),
+            "harvests": Harvest.objects.count(),
+            "costs": Cost.objects.count(),
+        }
+
+    def test_creates_admin_and_standard_users(self):
+        self.assertTrue(self.admin.is_staff)
+        self.assertTrue(self.admin.is_superuser)
+        self.assertFalse(self.standard.is_staff)
+        self.assertFalse(self.standard.is_superuser)
+        self.assertEqual(self.admin.name, "Demo Yönetici")
+        self.assertEqual(self.standard.name, "Demo Kullanıcı")
+
+    def test_both_users_have_complete_isolated_farms(self):
+        for user in (self.admin, self.standard):
+            parcels = Parcel.objects.filter(user=user)
+            self.assertEqual(parcels.count(), 3)
+            self.assertEqual(parcels.filter(kind=Parcel.Kind.FIELD).count(), 2)
+            self.assertEqual(parcels.filter(kind=Parcel.Kind.MEADOW).count(), 1)
+            self.assertTrue(Block.objects.filter(user=user).exists())
+            self.assertTrue(Locality.objects.filter(user=user).exists())
+            self.assertTrue(WaterSource.objects.filter(user=user).exists())
+            plantings = Planting.objects.filter(parcel__user=user)
+            self.assertEqual(plantings.count(), 2)
+            self.assertTrue(all(p.status == Planting.Status.HARVESTED for p in plantings))
+            self.assertEqual(Norm.objects.filter(user=user, year=2026).count(), 7)
+            self.assertEqual(Application.objects.filter(planting__parcel__user=user).count(), 5)
+            self.assertEqual(Harvest.objects.filter(planting__parcel__user=user).count(), 2)
+            self.assertEqual(Cost.objects.filter(planting__parcel__user=user).count(), 7)
+
+        self.assertFalse(
+            Parcel.objects.filter(user=self.admin).filter(pk__in=Parcel.objects.filter(user=self.standard)).exists()
+        )
+        self.assertFalse(
+            Norm.objects.filter(user=self.admin).filter(
+                year=2026, crop__name__in=["mercimek", "arpa"]
+            ).exists()
+        )
+        self.assertFalse(
+            Norm.objects.filter(user=self.standard).filter(
+                year=2026, crop__name__in=["nohut", "buğday"]
+            ).exists()
+        )
+        self.assertTrue(DailyClimate.objects.filter(station="merkez").exists())
+
+    def test_demo_order_list_totals(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("order_list"), {"year": 2026})
+        self.assertEqual(response.context["total_amount"], Decimal("85000.00"))
+        self.assertNotContains(response, "mercimek")
+
+        self.client.force_login(self.standard)
+        response = self.client.get(reverse("order_list"), {"year": 2026})
+        self.assertEqual(response.context["total_amount"], Decimal("52240.00"))
+        self.assertNotContains(response, "nohut")
+
+    def test_admin_access_for_both_demo_users(self):
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(reverse("admin:index")).status_code, 200)
+        self.client.force_login(self.standard)
+        response = self.client.get(reverse("admin:index"))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/admin/login/", response["Location"])
+
+    def test_fixed_demo_password_allows_login_for_both_users(self):
+        output = self.output.getvalue()
+        self.assertEqual(output.count("şifre: agrotrace2026"), 2)
+        for phone in ("5550000000", "5550000001"):
+            user = User.objects.get(phone=phone)
+            self.assertTrue(user.check_password("agrotrace2026"))
+            self.assertTrue(self.client.login(phone=phone, password="agrotrace2026"))
+
+    def test_demo_password_env_overrides_fixed_password(self):
+        with patch.dict(os.environ, {"DEMO_PASSWORD": "test-parola"}):
+            out = StringIO()
+            call_command("seed_demo", year=2026, stdout=out)
+        self.assertIn("şifre: test-parola", out.getvalue())
+        for phone in ("5550000000", "5550000001"):
+            user = User.objects.get(phone=phone)
+            self.assertTrue(user.check_password("test-parola"))
+            self.assertFalse(user.check_password("agrotrace2026"))
+            self.assertTrue(self.client.login(phone=phone, password="test-parola"))
+
+    def test_seed_demo_is_idempotent_and_restores_fixed_password(self):
+        for phone in ("5550000000", "5550000001"):
+            user = User.objects.get(phone=phone)
+            user.set_password("degistirilmis-parola")
+            user.save(update_fields=["password"])
+        before = self._counts()
+        out = StringIO()
+        call_command("seed_demo", year=2026, stdout=out)
+        self.assertEqual(self._counts(), before)
+        for phone in ("5550000000", "5550000001"):
+            user = User.objects.get(phone=phone)
+            self.assertTrue(user.check_password("agrotrace2026"))
+            self.assertFalse(user.check_password("degistirilmis-parola"))
+        self.assertIn("şifre: agrotrace2026", out.getvalue())
+
+    def test_reset_password_flag_is_backward_compatible(self):
+        for phone in ("5550000000", "5550000001"):
+            user = User.objects.get(phone=phone)
+            user.set_password("degistirilmis-parola")
+            user.save(update_fields=["password"])
+        out = StringIO()
+        call_command("seed_demo", year=2026, reset_password=True, stdout=out)
+        self.assertIn("şifre: agrotrace2026", out.getvalue())
+        for phone in ("5550000000", "5550000001"):
+            self.assertTrue(User.objects.get(phone=phone).check_password("agrotrace2026"))
+
+    def test_seed_demo_custom_year(self):
+        call_command("seed_demo", year=2027, stdout=StringIO())
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("order_list"), {"year": 2027})
+        self.assertEqual(response.context["total_amount"], Decimal("85000.00"))
+        self.assertFalse(Planting.objects.filter(parcel__user=self.admin, year=2026).exists())
+
+
+class SeedClimateTests(TestCase):
+    def setUp(self):
+        self.sample_dir = Path(settings.BASE_DIR) / "sample"
+
+    def test_sample_daily_load_is_non_destructive_and_idempotent(self):
+        DailyClimate.objects.create(station="merkez", date=date(2020, 1, 1), rain_mm=1)
+        DailyClimate.objects.create(station="karakuyu", date=date(2020, 1, 1), rain_mm=2)
+        call_command(
+            "seed_climate",
+            data_dir=str(self.sample_dir),
+            stations="merkez",
+            daily_only=True,
+            stdout=StringIO(),
+        )
+        self.assertTrue(DailyClimate.objects.filter(station="merkez", date=date(2020, 1, 1)).exists())
+        self.assertTrue(DailyClimate.objects.filter(station="karakuyu", date=date(2020, 1, 1)).exists())
+        self.assertTrue(DailyClimate.objects.filter(station="merkez", date=date(2026, 7, 20)).exists())
+        count = DailyClimate.objects.filter(station="merkez").count()
+        self.assertEqual(count, 305)
+        call_command(
+            "seed_climate",
+            data_dir=str(self.sample_dir),
+            stations="merkez",
+            daily_only=True,
+            stdout=StringIO(),
+        )
+        self.assertEqual(DailyClimate.objects.filter(station="merkez").count(), count)
+
+    def test_replace_removes_only_selected_station_rows(self):
+        DailyClimate.objects.create(station="merkez", date=date(2020, 1, 1), rain_mm=1)
+        DailyClimate.objects.create(station="karakuyu", date=date(2020, 1, 1), rain_mm=2)
+        call_command(
+            "seed_climate",
+            data_dir=str(self.sample_dir),
+            stations="merkez",
+            daily_only=True,
+            replace=True,
+            stdout=StringIO(),
+        )
+        self.assertFalse(DailyClimate.objects.filter(station="merkez", date=date(2020, 1, 1)).exists())
+        self.assertTrue(DailyClimate.objects.filter(station="karakuyu", date=date(2020, 1, 1)).exists())
+        self.assertEqual(DailyClimate.objects.filter(station="merkez").count(), 304)
+
+    def test_missing_data_or_station_file_raises(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(CommandError):
+                call_command(
+                    "seed_climate",
+                    data_dir=tmp,
+                    stations="merkez",
+                    daily_only=True,
+                    stdout=StringIO(),
+                )
+        with self.assertRaises(CommandError):
+            call_command("seed_climate", stations="bilinmeyen", stdout=StringIO())
+
+    def test_can_load_arbitrary_station_from_data_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copy(
+                self.sample_dir / "era5-gunluk-merkez-2025-2026.csv",
+                Path(tmp) / "era5-gunluk-pazarsu-2025-2026.csv",
+            )
+            call_command(
+                "seed_climate",
+                data_dir=tmp,
+                stations="pazarsu",
+                daily_only=True,
+                stdout=StringIO(),
+            )
+            self.assertEqual(DailyClimate.objects.filter(station="pazarsu").count(), 304)
+            self.assertFalse(DailyClimate.objects.filter(station="merkez").exists())
+
+
+class SeedParcelsTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("5550000009", "secret", name="Dokuzuncu")
+        self.sample_dir = Path(settings.BASE_DIR) / "sample"
+
+    def test_sample_load_maps_aspects_and_kinds(self):
+        call_command(
+            "seed_parcels",
+            data_dir=str(self.sample_dir),
+            phone=self.user.phone,
+            stdout=StringIO(),
+        )
+        parcels = Parcel.objects.filter(user=self.user)
+        self.assertEqual(parcels.count(), 4)
+        self.assertEqual(parcels.filter(kind=Parcel.Kind.MEADOW).count(), 1)
+        p1 = parcels.get(cadastral_no="100/1")
+        self.assertEqual(p1.decare, Decimal("25.00"))
+        self.assertEqual(p1.aspect.name, "Güney")
+        self.assertEqual(p1.water.name, "Örnek Dere")
+        self.assertEqual(p1.block.name, "Örnek Tarla")
+        p2 = parcels.get(cadastral_no="100/2")
+        self.assertIsNone(p2.water)
+        self.assertEqual(p2.aspect.name, "Doğu")
+        p3 = parcels.get(cadastral_no="100/3")
+        self.assertEqual(p3.aspect.name, "Kuzeybatı")
+        meadow = parcels.get(cadastral_no="101/1")
+        self.assertEqual(meadow.kind, Parcel.Kind.MEADOW)
+        self.assertEqual(meadow.aspect.name, "Batı")
+
+    def test_existing_parcels_skipped_unless_overwrite(self):
+        call_command(
+            "seed_parcels",
+            data_dir=str(self.sample_dir),
+            phone=self.user.phone,
+            stdout=StringIO(),
+        )
+        p1 = Parcel.objects.get(user=self.user, cadastral_no="100/1")
+        p1.decare = Decimal("99.00")
+        p1.save()
+        out = StringIO()
+        call_command(
+            "seed_parcels",
+            data_dir=str(self.sample_dir),
+            phone=self.user.phone,
+            stdout=out,
+        )
+        self.assertIn("0 yeni, 0 güncellendi, 4 atlandı", out.getvalue())
+        p1.refresh_from_db()
+        self.assertEqual(p1.decare, Decimal("99.00"))
+        out = StringIO()
+        call_command(
+            "seed_parcels",
+            data_dir=str(self.sample_dir),
+            phone=self.user.phone,
+            overwrite=True,
+            stdout=out,
+        )
+        self.assertIn("0 yeni, 4 güncellendi, 0 atlandı", out.getvalue())
+        p1.refresh_from_db()
+        self.assertEqual(p1.decare, Decimal("25.00"))
+
+    def test_invalid_row_aborts_without_partial_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in (
+                "parsel-egim-baki-dem.csv",
+                "parsel-su-mesafesi.csv",
+                "parsel-kalibre-iklim.csv",
+            ):
+                shutil.copy(self.sample_dir / name, Path(tmp) / name)
+            path = Path(tmp) / "parsel-egim-baki-dem.csv"
+            text = path.read_text(encoding="utf-8-sig")
+            lines = text.splitlines()
+            lines[2] = lines[2].replace("100/2", "")
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            with self.assertRaises(CommandError):
+                call_command(
+                    "seed_parcels",
+                    data_dir=tmp,
+                    phone=self.user.phone,
+                    stdout=StringIO(),
+                )
+        self.assertFalse(Parcel.objects.filter(user=self.user).exists())
+
+    def test_unknown_phone_raises(self):
+        with self.assertRaises(CommandError):
+            call_command(
+                "seed_parcels",
+                data_dir=str(self.sample_dir),
+                phone="5559999999",
+                stdout=StringIO(),
+            )
+
+
+class CanonicalModelTests(TestCase):
+    def test_legacy_area_fields_are_removed(self):
+        with self.assertRaises(FieldDoesNotExist):
+            Parcel._meta.get_field("cadastre_m2")
+        with self.assertRaises(FieldDoesNotExist):
+            Planting._meta.get_field("decare")
+
+    def test_application_has_no_own_amount_field(self):
+        with self.assertRaises(FieldDoesNotExist):
+            Application._meta.get_field("amount_try")
+
+
+class HarvestRulesTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("5550000100", "secret", name="Yüz")
+        self.parcel = Parcel.objects.create(user=self.user, cadastral_no="100/1", decare=10)
+        self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.planting = Planting.objects.create(
+            parcel=self.parcel,
+            year=2027,
+            crop=self.crop,
+            planted_on=date(2027, 4, 1),
+            harvested_on=date(2027, 8, 20),
+        )
+
+    def test_multiple_harvests_on_different_dates_and_derived_totals(self):
+        first = Harvest(
+            planting=self.planting, date=date(2027, 8, 1),
+            kg_per_da=100, price_per_kg=10,
+        )
+        first.full_clean()
+        first.save()
+        self.assertEqual(first.total_kg, Decimal("1000.00"))
+        self.assertEqual(first.revenue_try, Decimal("10000.00"))
+
+        second = Harvest(
+            planting=self.planting, date=date(2027, 8, 15),
+            total_kg=500, price_per_kg=12,
+        )
+        second.full_clean()
+        second.save()
+        self.assertEqual(second.kg_per_da, Decimal("50.00"))
+        self.assertEqual(second.revenue_try, Decimal("6000.00"))
+        self.assertEqual(self.planting.harvests.count(), 2)
+
+    def test_duplicate_harvest_date_is_rejected(self):
+        Harvest.objects.create(planting=self.planting, date=date(2027, 8, 1), total_kg=1000)
+        duplicate = Harvest(planting=self.planting, date=date(2027, 8, 1), total_kg=900)
+        with self.assertRaises(ValidationError) as raised:
+            duplicate.full_clean()
+        self.assertIn("date", raised.exception.message_dict)
+
+    def test_harvest_requires_date_and_quantity(self):
+        harvest = Harvest(planting=self.planting)
+        with self.assertRaises(ValidationError) as raised:
+            harvest.full_clean()
+        self.assertIn("date", raised.exception.message_dict)
+        self.assertIn("total_kg", raised.exception.message_dict)
+
+    def test_inconsistent_harvest_totals_are_rejected(self):
+        wrong_total = Harvest(
+            planting=self.planting, date=date(2027, 8, 1),
+            kg_per_da=100, total_kg=500,
+        )
+        with self.assertRaises(ValidationError) as raised:
+            wrong_total.full_clean()
+        self.assertIn("total_kg", raised.exception.message_dict)
+
+        wrong_revenue = Harvest(
+            planting=self.planting, date=date(2027, 8, 2),
+            total_kg=1000, price_per_kg=10, revenue_try=500,
+        )
+        with self.assertRaises(ValidationError) as raised:
+            wrong_revenue.full_clean()
+        self.assertIn("revenue_try", raised.exception.message_dict)
+
+    def test_harvest_form_allows_second_harvest(self):
+        Harvest.objects.create(planting=self.planting, date=date(2027, 8, 1), total_kg=1000)
+        form = HarvestForm(
+            data={
+                "planting": self.planting.pk,
+                "date": "2027-08-15",
+                "total_kg": "500",
+            },
+            user=self.user,
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        saved = form.save()
+        self.assertEqual(saved.kg_per_da, Decimal("50.00"))
+
+
+class InputDateRulesTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("5550000101", "secret", name="YüzBir")
+        self.parcel = Parcel.objects.create(user=self.user, cadastral_no="101/1", decare=10)
+        self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.planting = Planting.objects.create(
+            parcel=self.parcel,
+            year=2027,
+            crop=self.crop,
+            planted_on=date(2027, 4, 1),
+            harvested_on=date(2027, 8, 20),
+        )
+
+    def test_application_requires_date_and_product(self):
+        form = ApplicationForm(
+            data={
+                "planting": self.planting.pk,
+                "date": "",
+                "product": "",
+            },
+            user=self.user,
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn("date", form.errors)
+        self.assertIn("product", form.errors)
+
+    def test_application_date_must_be_inside_season(self):
+        form = ApplicationForm(
+            data={
+                "planting": self.planting.pk,
+                "date": "2027-09-01",
+                "product": get_product("DAP", InputItem.Kind.FERTILIZER).pk,
+            },
+            user=self.user,
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn("date", form.errors)
+
+    def test_norm_requires_date_in_same_year(self):
+        tohum = get_product("tohum", InputItem.Kind.SEED)
+        required = NormForm(
+            data={
+                "year": 2027,
+                "crop": self.crop.pk,
+                "date": "",
+                "product": tohum.pk,
+                "rate_per_da": "12",
+            },
+            user=self.user,
+        )
+        self.assertFalse(required.is_valid())
+        self.assertIn("date", required.errors)
+
+        mismatch = NormForm(
+            data={
+                "year": 2027,
+                "crop": self.crop.pk,
+                "date": "2028-01-01",
+                "product": tohum.pk,
+                "rate_per_da": "12",
+            },
+            user=self.user,
+        )
+        self.assertFalse(mismatch.is_valid())
+        self.assertIn("date", mismatch.errors)
+
+    def test_norm_form_saves_date(self):
+        tohum = get_product("tohum", InputItem.Kind.SEED)
+        form = NormForm(
+            data={
+                "year": 2027,
+                "crop": self.crop.pk,
+                "date": "2027-05-01",
+                "product": tohum.pk,
+                "rate_per_da": "12",
+                "unit_price": "100",
+            },
+            user=self.user,
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        obj = form.save(commit=False)
+        obj.user = self.user
+        obj.save()
+        self.assertEqual(obj.date, date(2027, 5, 1))
+        self.assertEqual(obj.product, tohum)
+        self.assertEqual(obj.unit, "kg")
+
+
+class PlantingDeletionGuardTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("5550000102", "secret", name="Yüzİki")
+        self.parcel = Parcel.objects.create(user=self.user, cadastral_no="102/1", decare=10)
+        self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.planting = Planting.objects.create(parcel=self.parcel, year=2027, crop=self.crop)
+        self.application = Application.objects.create(
+            planting=self.planting,
+            date=date(2027, 5, 1),
+            product=get_product("DAP", InputItem.Kind.FERTILIZER),
+        )
+
+    def test_planting_with_children_cannot_be_deleted(self):
+        with self.assertRaises(ProtectedError):
+            self.planting.delete()
+
+    def test_delete_view_explains_blocked_planting(self):
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse("record_delete", args=["planting", self.planting.pk]),
+            follow=True,
+        )
+        self.assertTrue(Planting.objects.filter(pk=self.planting.pk).exists())
+        self.assertContains(response, "önce onları silin")
+
+    def test_planting_can_be_deleted_after_children_removed(self):
+        self.application.delete()
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse("record_delete", args=["planting", self.planting.pk])
+        )
+        self.assertRedirects(response, reverse("record_list", args=["planting"]))
+        self.assertFalse(Planting.objects.filter(pk=self.planting.pk).exists())
+
+
+class CatalogueUniquenessTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("5550000103", "secret", name="YüzÜç")
+        self.other = User.objects.create_user("5550000104", "secret", name="YüzDört")
+
+    def test_shared_catalogues_are_case_insensitively_unique(self):
+        Aspect.objects.create(name="Özel yön")
+        with self.assertRaises(ValidationError):
+            Aspect(name="özel yön").full_clean()
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Aspect.objects.create(name="ÖZEL YÖN")
+
+        Fertilizer.objects.create(name="Kompost")
+        with self.assertRaises(ValidationError):
+            Fertilizer(name="kompost").full_clean()
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Fertilizer.objects.create(name="Kompost")
+
+    def test_scoped_catalogues_are_case_insensitively_unique_per_user(self):
+        for model in (Locality, WaterSource, Block):
+            model.objects.create(user=self.user, name="Pazarsu")
+            with self.assertRaises(ValidationError):
+                model(user=self.user, name="pazarsu").full_clean()
+            model.objects.create(user=self.other, name="pazarsu")
+
+
+class ApiRecordsTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("5550000105", "secret", name="YüzBeş")
+        self.parcel = Parcel.objects.create(user=self.user, cadastral_no="105/1", decare=Decimal("10.00"))
+        self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.other_crop = Crop.objects.get_or_create(name="arpa")[0]
+        self.planting = Planting.objects.create(
+            parcel=self.parcel,
+            year=2027,
+            crop=self.crop,
+            planted_on=date(2027, 4, 1),
+            harvested_on=date(2027, 8, 20),
+        )
+        Application.objects.create(
+            planting=self.planting,
+            date=date(2027, 5, 1),
+            product=get_product("DAP", InputItem.Kind.FERTILIZER),
+            rate_per_da=Decimal("2"),
+            quantity=Decimal("20"),
+            unit="kg",
+        )
+        Harvest.objects.create(
+            planting=self.planting,
+            date=date(2027, 8, 1),
+            kg_per_da=Decimal("100"),
+            total_kg=Decimal("1000"),
+            moisture_pct=12.5,
+            price_per_kg=Decimal("2"),
+            revenue_try=Decimal("2000"),
+        )
+        Cost.objects.create(
+            planting=self.planting,
+            date=date(2027, 5, 10),
+            item="mazot",
+            quantity=Decimal("5"),
+            amount_try=Decimal("125.50"),
+        )
+        cancelled = Planting.objects.create(
+            parcel=self.parcel,
+            year=2028,
+            crop=self.other_crop,
+            status=Planting.Status.CANCELLED,
+        )
+        Application.objects.create(
+            planting=cancelled,
+            date=date(2028, 5, 1),
+            product=get_product("gizli", InputItem.Kind.FERTILIZER),
+        )
+
+    def test_api_filters_cancelled_and_returns_numeric_types(self):
+        self.client.force_login(self.user)
+        payload = self.client.get(reverse("api_records")).json()
+        self.assertEqual(payload["total"], 4)
+        self.assertEqual(payload["page"], 1)
+        self.assertEqual(payload["last_page"], 1)
+        kinds = [row["kind"] for row in payload["data"]]
+        self.assertEqual(kinds, ["Ekim", "Gübre", "Hasat", "Maliyet"])
+        self.assertNotIn("arpa", [row["crop"] for row in payload["data"]])
+        self.assertNotIn("gizli", [row["item"] for row in payload["data"]])
+
+        planting_row, app_row, harvest_row, cost_row = payload["data"]
+        self.assertIsInstance(planting_row["year"], int)
+        self.assertIsInstance(planting_row["decare"], float)
+        self.assertEqual(planting_row["decare"], 10.0)
+        self.assertIsInstance(app_row["rate_per_da"], float)
+        self.assertIsInstance(app_row["quantity"], float)
+        self.assertEqual(app_row["unit"], "kg")
+        self.assertIsNone(app_row["amount_try"])
+        self.assertIsInstance(harvest_row["total_kg"], float)
+        self.assertIsInstance(harvest_row["moisture_pct"], float)
+        self.assertIsInstance(harvest_row["amount_try"], float)
+        self.assertIsInstance(cost_row["amount_try"], float)
+
+    def test_api_pagination(self):
+        self.client.force_login(self.user)
+        page1 = self.client.get(reverse("api_records"), {"page": 1, "size": 2}).json()
+        self.assertEqual(page1["total"], 4)
+        self.assertEqual(page1["last_page"], 2)
+        self.assertEqual(len(page1["data"]), 2)
+
+        page2 = self.client.get(reverse("api_records"), {"page": 2, "size": 2}).json()
+        self.assertEqual(page2["page"], 2)
+        self.assertEqual(len(page2["data"]), 2)
+
+        clamped = self.client.get(reverse("api_records"), {"page": 99, "size": 2}).json()
+        self.assertEqual(clamped["page"], 2)
+        self.assertEqual(len(clamped["data"]), 2)
+
+    def test_api_record_list_has_norm_date_column(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("record_list", args=["norm"]))
+        columns = [c["label"] for c in response.context["columns"]]
+        self.assertIn("Tarih", columns)
+
+
+class InputCatalogueTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("5550000110", "secret", name="YüzOn")
+        self.parcel = Parcel.objects.create(user=self.user, cadastral_no="110/1", decare=Decimal("10.00"))
+        self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.planting = Planting.objects.create(
+            parcel=self.parcel,
+            year=2027,
+            crop=self.crop,
+            planted_on=date(2027, 4, 1),
+            harvested_on=date(2027, 8, 20),
+        )
+
+    def test_default_products_seeded_with_kind_and_unit(self):
+        expected = {
+            "tohum": ("seed", "kg"),
+            "DAP": ("fertilizer", "kg"),
+            "Çapa": ("labor", "da"),
+            "Sulama": ("irrigation", "m3"),
+            "İlaç": ("pesticide", "lt"),
+        }
+        for name, (kind, unit) in expected.items():
+            product = InputItem.objects.get(name__iexact=name)
+            self.assertEqual(product.kind, kind)
+            self.assertEqual(product.default_unit, unit)
+
+    def test_input_item_names_are_case_insensitively_unique(self):
+        InputItem.objects.create(name="Test Input", kind=InputItem.Kind.OTHER)
+        with self.assertRaises(ValidationError):
+            InputItem(name="test input", kind=InputItem.Kind.OTHER).full_clean()
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                InputItem.objects.create(name="TEST INPUT", kind=InputItem.Kind.OTHER)
+
+    def test_legacy_norm_and_application_text_fields_are_removed(self):
+        for model, fields in (
+            (Norm, ("item", "kind", "rate_kg_da")),
+            (Application, ("item", "kind", "rate_kg_da", "quantity_kg")),
+        ):
+            for field in fields:
+                with self.assertRaises(FieldDoesNotExist):
+                    model._meta.get_field(field)
+
+    def test_forms_use_product_and_apply_default_units(self):
+        tohum = get_product("tohum", InputItem.Kind.SEED)
+        form = NormForm(
+            data={
+                "year": 2027,
+                "crop": self.crop.pk,
+                "date": "2027-03-01",
+                "product": tohum.pk,
+                "rate_per_da": "12",
+                "unit": "",
+                "unit_price": "100",
+            },
+            user=self.user,
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        norm = form.save(commit=False)
+        norm.user = self.user
+        norm.save()
+        self.assertEqual(norm.product, tohum)
+        self.assertEqual(norm.unit, "kg")
+
+        spray = get_product("Test İlacı", InputItem.Kind.PESTICIDE, "lt")
+        app_form = ApplicationForm(
+            data={
+                "planting": self.planting.pk,
+                "date": "2027-05-01",
+                "product": spray.pk,
+                "rate_per_da": "0.5",
+                "quantity": "5",
+                "unit": "",
+            },
+            user=self.user,
+        )
+        self.assertTrue(app_form.is_valid(), app_form.errors)
+        application = app_form.save()
+        self.assertEqual(application.product, spray)
+        self.assertEqual(application.quantity, Decimal("5.00"))
+        self.assertEqual(application.unit, "lt")
+
+    def test_forms_allow_explicit_unit_override(self):
+        capa = get_product("Çapa", InputItem.Kind.LABOR, "da")
+        form = ApplicationForm(
+            data={
+                "planting": self.planting.pk,
+                "date": "2027-05-02",
+                "product": capa.pk,
+                "rate_per_da": "1",
+                "quantity": "10",
+                "unit": "saat",
+            },
+            user=self.user,
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.save().unit, "saat")
+
+    def test_used_input_item_cannot_be_deleted(self):
+        spray = get_product("Test İlacı", InputItem.Kind.PESTICIDE, "lt")
+        Norm.objects.create(
+            user=self.user,
+            year=2027,
+            crop=self.crop,
+            date=date(2027, 3, 1),
+            product=spray,
+            rate_per_da=Decimal("0.5"),
+        )
+        with self.assertRaises(ProtectedError):
+            spray.delete()
+
+    def test_order_list_uses_product_units_for_labor_and_pesticide(self):
+        capa = get_product("Çapa", InputItem.Kind.LABOR, "da")
+        spray = get_product("Test İlacı", InputItem.Kind.PESTICIDE, "lt")
+        Norm.objects.create(
+            user=self.user,
+            year=2027,
+            crop=self.crop,
+            date=date(2027, 3, 1),
+            product=capa,
+            rate_per_da=Decimal("1"),
+            unit="da",
+            unit_price=Decimal("100.00"),
+        )
+        Norm.objects.create(
+            user=self.user,
+            year=2027,
+            crop=self.crop,
+            date=date(2027, 5, 1),
+            product=spray,
+            rate_per_da=Decimal("0.5"),
+            unit="lt",
+            unit_price=Decimal("200.00"),
+        )
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("order_list"), {"year": 2027})
+        rows = {row["item"]: row for row in response.context["rows"]}
+        self.assertEqual(rows["Çapa"]["unit"], "da")
+        self.assertEqual(rows["Çapa"]["quantity"], Decimal("10.0"))
+        self.assertEqual(rows["Çapa"]["amount"], Decimal("1000.00"))
+        self.assertEqual(rows["Test İlacı"]["unit"], "lt")
+        self.assertEqual(rows["Test İlacı"]["quantity"], Decimal("5.0"))
+        self.assertEqual(rows["Test İlacı"]["amount"], Decimal("1000.00"))
+        self.assertEqual(response.context["total_amount"], Decimal("2000.00"))
+
+class Phase5UITests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("5550000120", "secret", name="YüzYirmi")
+        self.staff = User.objects.create_user(
+            "5550000121", "secret", name="YüzYirmiBir", is_staff=True, is_superuser=True
+        )
+        self.parcel = Parcel.objects.create(
+            user=self.user, cadastral_no="120/1", decare=Decimal("10.00"),
+            climate_cell="merkez",
+        )
+        self.crop = Crop.objects.get_or_create(name="nohut")[0]
+        self.block = Block.objects.create(user=self.user, name="Kuzey Blok")
+        self.planting = Planting.objects.create(
+            parcel=self.parcel, year=2027, crop=self.crop,
+            planted_on=date(2027, 4, 1), harvested_on=date(2027, 8, 20),
+        )
+        self.product = get_product("DAP", InputItem.Kind.FERTILIZER)
+        Norm.objects.create(
+            user=self.user, year=2027, crop=self.crop, date=date(2027, 3, 1),
+            product=self.product, rate_per_da=Decimal("2"), unit="kg",
+            unit_price=Decimal("100"),
+        )
+        Application.objects.create(
+            planting=self.planting, date=date(2027, 5, 1),
+            product=self.product, rate_per_da=Decimal("2"), quantity=Decimal("20"),
+            unit="kg",
+        )
+        Harvest.objects.create(
+            planting=self.planting, date=date(2027, 8, 1),
+            kg_per_da=Decimal("100"), total_kg=Decimal("1000"),
+            moisture_pct=12.5, price_per_kg=Decimal("2"),
+            revenue_try=Decimal("2000"),
+        )
+        Cost.objects.create(
+            planting=self.planting, date=date(2027, 5, 10),
+            item="mazot", quantity=Decimal("5"), unit="lt",
+            unit_price=Decimal("25"), amount_try=Decimal("125.50"),
+        )
+
+    def test_records_have_single_tabbed_ui_actions_and_csv(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("record_list", args=["planting"]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Ekimler")
+        for label in ("Normlar", "Uygulamalar", "Hasatlar", "Maliyetler"):
+            self.assertContains(response, label)
+        self.assertContains(response, "Düzenle")
+        self.assertContains(response, "data-confirm=")
+        self.assertNotContains(response, "tabulator")
+        self.assertNotContains(response, 'id="kayitlar"')
+        self.assertEqual(
+            [item["kind"] for item in response.context["record_kinds"]],
+            ["planting", "norm", "application", "harvest", "cost"],
+        )
+        self.assertRedirects(
+            self.client.get(reverse("records")),
+            reverse("record_list", args=["planting"]),
+        )
+
+        csv_response = self.client.get(
+            reverse("record_list", args=["harvest"]), {"format": "csv"}
+        )
+        self.assertEqual(csv_response.status_code, 200)
+        self.assertTrue(csv_response["Content-Type"].startswith("text/csv"))
+        self.assertIn("agrotrace-harvest.csv", csv_response["Content-Disposition"])
+        body = csv_response.content.decode("utf-8-sig")
+        self.assertTrue(body.startswith("Yıl,Parsel,Ürün,Tarih"))
+        self.assertIn("01.08.2027", body)
+
+    def test_nav_is_list_driven_accessible_and_marks_active_page(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("dashboard"))
+        self.assertContains(response, 'id="mobile-menu"')
+        self.assertContains(response, 'aria-label="Mobil menü"')
+        self.assertContains(response, 'id="theme-toggle"')
+        self.assertContains(response, 'aria-label="Açık temaya geç"')
+        self.assertContains(response, 'data-theme="dark"')
+        self.assertEqual(
+            [item["label"] for item in response.context["nav_items"] if item["active"]],
+            ["Panel"],
+        )
+        self.assertContains(response, 'aria-current="page"')
+
+        blocks = self.client.get(reverse("blocks"))
+        self.assertEqual(
+            [item["label"] for item in blocks.context["nav_items"] if item["active"]],
+            ["Bloklar"],
+        )
+        records = self.client.get(reverse("record_list", args=["norm"]))
+        self.assertEqual(
+            [item["label"] for item in records.context["nav_items"] if item["active"]],
+            ["Kayıtlar"],
+        )
+
+        self.client.cookies["theme"] = "light"
+        light = self.client.get(reverse("dashboard"))
+        self.assertContains(light, 'data-theme="light"')
+        self.assertContains(light, 'aria-label="Koyu temaya geç"')
+
+    def test_forms_expose_accessible_errors_required_markers_and_confirm_dialog(self):
+        self.client.force_login(self.staff)
+        response = self.client.post(reverse("parcel_new"), {})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'role="alert"')
+        self.assertContains(response, 'id="id_cadastral_no_error"')
+        self.assertContains(response, 'aria-invalid="true"')
+        self.assertContains(response, 'aria-describedby="id_cadastral_no_error"')
+        self.assertContains(response, 'href="#id_cadastral_no"')
+        self.assertContains(response, "(zorunlu)")
+        self.assertContains(response, 'for="id_cadastral_no"')
+
+        planting_form = self.client.get(reverse("record_new", args=["planting"]))
+        self.assertContains(planting_form, "<legend")
+        self.assertContains(planting_form, "Gübreler")
+
+        crop_list = self.client.get(reverse("crops"))
+        self.assertContains(crop_list, 'id="confirm-dialog"')
+        self.assertContains(crop_list, 'aria-labelledby="confirm-title"')
+        self.assertContains(crop_list, "data-confirm-accept")
+        self.assertContains(crop_list, "data-confirm-cancel")
+        self.assertNotContains(crop_list, "onsubmit=")
+
+        self.client.force_login(self.user)
+        block_list = self.client.get(reverse("blocks"))
+        self.assertContains(block_list, "data-confirm=")
+
+        self.client.logout()
+        login = self.client.post(reverse("login"), {})
+        self.assertEqual(login.status_code, 200)
+        self.assertContains(login, 'aria-describedby="id_phone_error"')
+        self.assertContains(login, 'id="id_phone_error"')
+
+    def test_dates_money_and_units_are_formatted_consistently(self):
+        self.client.force_login(self.user)
+        harvests = self.client.get(reverse("record_list", args=["harvest"]))
+        self.assertContains(harvests, "01.08.2027")
+        self.assertContains(harvests, "2.000,00 TL")
+        self.assertNotContains(harvests, "2027-08-01")
+
+        edit = self.client.get(reverse("record_edit", args=["planting", self.planting.pk]))
+        self.assertContains(edit, "01.05.2027")
+        self.assertContains(edit, "125,50 TL")
+        self.assertContains(edit, "5,00 lt")
+
+        order = self.client.get(reverse("order_list"), {"year": 2027})
+        self.assertContains(order, "20,0 kg")
+        self.assertContains(order, "100,00 TL")
+        self.assertContains(order, "2.000,00 TL")
+
+        norm = self.client.get(reverse("record_list", args=["norm"]))
+        self.assertContains(norm, "01.03.2027")
+        self.assertContains(norm, "100,00 TL")
+        self.assertContains(norm, "Miktar/dönüm")
+
+    def test_dashboard_and_climate_copy_are_consistent_and_free_of_dev_jargon(self):
+        self.client.force_login(self.user)
+        dashboard = self.client.get(reverse("dashboard"))
+        for text in ("kalibre", "ERA5", "seed_climate", "prototip"):
+            self.assertNotContains(dashboard, text)
+        self.assertContains(dashboard, "kg/da karşılığı")
+        self.assertContains(dashboard, "Yazbaşı (mm)")
+        self.assertContains(dashboard, "Tüm ekimler")
+
+        DailyClimate.objects.create(
+            station="merkez", date=date(2026, 7, 20), rain_mm=5,
+        )
+        climate = self.client.get(reverse("climate"))
+        for text in ("kalibre", "ERA5", "seed_climate", "prototip"):
+            self.assertNotContains(climate, text)
+        self.assertContains(climate, "kg/da karşılığı")
+        self.assertContains(climate, "Yazbaşı (mm)")
+
+        empty = self.client.get(reverse("dashboard"))
+        self.assertContains(empty, "Verim penceresi")
+
+    def test_climate_empty_state_has_user_facing_guidance(self):
+        DailyClimate.objects.all().delete()
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("climate"))
+        self.assertContains(response, "Henüz iklim verisi yüklenmedi.")
+        self.assertNotContains(response, "seed_climate")
