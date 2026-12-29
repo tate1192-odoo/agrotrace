@@ -3,7 +3,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .models import (
-    Application, Aspect, Block, Cost, Crop, Fertilizer, Harvest, InputItem,
+    Application, Aspect, Block, Cost, Crop, Harvest, InputItem,
     Locality, Norm, Parcel, Planting, WaterSource, normalize_crop_name,
     normalize_lookup_name, normalize_phone,
 )
@@ -79,9 +79,9 @@ class CropForm(DaisyFormMixin, forms.ModelForm):
     class Meta:
         model = Crop
         fields = ["name"]
-        labels = {"name": "Ürün adı"}
+        labels = {"name": "Ürün Adı"}
         widgets = {
-            "name": forms.TextInput(attrs={"placeholder": "örn. nohut", "autofocus": True}),
+            "name": forms.TextInput(attrs={"placeholder": "örn. Nohut", "autofocus": True}),
         }
 
     def __init__(self, *args, user=None, **kwargs):
@@ -92,7 +92,7 @@ class CropForm(DaisyFormMixin, forms.ModelForm):
         name = normalize_crop_name(self.cleaned_data.get("name"))
         if not name:
             raise forms.ValidationError("Ürün adı zorunlu.")
-        qs = Crop.objects.filter(name=name)
+        qs = Crop.objects.filter(name__iexact=name)
         if self.instance and self.instance.pk:
             qs = qs.exclude(pk=self.instance.pk)
         if qs.exists():
@@ -104,7 +104,7 @@ class BlockForm(DaisyFormMixin, forms.ModelForm):
     class Meta:
         model = Block
         fields = ["name", "direction", "note"]
-        labels = {"name": "Blok adı", "direction": "Yön / konum", "note": "Not"}
+        labels = {"name": "Blok Adı", "direction": "Yön / Konum", "note": "Not"}
         widgets = {
             "name": forms.TextInput(attrs={"placeholder": "örn. Pazarsu", "autofocus": True}),
             "direction": forms.TextInput(attrs={"placeholder": "örn. kuzeydoğu"}),
@@ -130,30 +130,29 @@ class BlockForm(DaisyFormMixin, forms.ModelForm):
 
 class ParcelForm(DaisyFormMixin, forms.ModelForm):
     new_locality = forms.CharField(
-        label="Yeni mevki", max_length=80, required=False,
+        label="Yeni Mevki", max_length=80, required=False,
         help_text="Listede yoksa mevki adını yaz; kayıtla birlikte eklenir.",
         widget=forms.TextInput(attrs={"placeholder": "örn. Pazarsu"}),
     )
     new_water = forms.CharField(
-        label="Yeni su kaynağı", max_length=120, required=False,
+        label="Yeni Su Kaynağı", max_length=120, required=False,
         help_text="Listede yoksa su kaynağı adını yaz; kayıtla birlikte eklenir.",
         widget=forms.TextInput(attrs={"placeholder": "örn. Pazarsu çayı"}),
     )
 
     class Meta:
         model = Parcel
-        fields = ["cadastral_no", "locality", "block", "kind", "decare", "elevation_m", "slope_pct", "aspect", "water", "climate_cell", "notes"]
+        fields = ["cadastral_no", "locality", "block", "decare", "elevation_m", "slope_pct", "aspect", "water", "climate_cell", "notes"]
         labels = {
-            "cadastral_no": "Ada / parsel",
+            "cadastral_no": "Ada / Parsel",
             "locality": "Mevki",
             "block": "Blok",
-            "kind": "Nitelik",
-            "decare": "Dönüm",
+            "decare": "Dekar",
             "elevation_m": "Rakım (m)",
             "slope_pct": "Eğim (%)",
-            "aspect": "Bakı yönü",
-            "water": "Su kaynağı",
-            "climate_cell": "İklim hücresi",
+            "aspect": "Bakı Yönü",
+            "water": "Su Kaynağı",
+            "climate_cell": "İklim Hücresi",
             "notes": "Not",
         }
         widgets = {
@@ -253,20 +252,18 @@ class CropChoiceMixin:
 class PlantingForm(CropChoiceMixin, DaisyFormMixin, forms.ModelForm):
     class Meta:
         model = Planting
-        fields = ["parcel", "crop", "planted_on", "harvested_on", "status", "fertilizers", "note"]
+        fields = ["parcel", "crop", "planted_on", "harvested_on", "status", "note"]
         labels = {
             "parcel": "Parsel",
             "crop": "Ürün",
-            "planted_on": "Ekim tarihi",
-            "harvested_on": "Hasat tarihi",
+            "planted_on": "Ekim Tarihi",
+            "harvested_on": "Hasat Tarihi",
             "status": "Durum",
-            "fertilizers": "Gübreler",
             "note": "Not",
         }
         widgets = {
             "planted_on": forms.DateInput(attrs={"type": "date"}),
             "harvested_on": forms.DateInput(attrs={"type": "date"}),
-            "fertilizers": CheckboxSelectMultiple,
             "note": forms.Textarea(attrs={"rows": 2, "placeholder": "İsteğe bağlı not"}),
         }
 
@@ -277,7 +274,6 @@ class PlantingForm(CropChoiceMixin, DaisyFormMixin, forms.ModelForm):
         else:
             self.fields["parcel"].queryset = Parcel.objects.none()
         self.fields["parcel"].empty_label = "Parsel seçin"
-        self.fields["fertilizers"].queryset = Fertilizer.objects.all()
         self.fields["planted_on"].help_text = "Yıl, ekim tarihinin yılından otomatik alınır."
 
     def clean(self):
@@ -309,9 +305,9 @@ class NormForm(CropChoiceMixin, DaisyFormMixin, forms.ModelForm):
             "crop": "Ürün",
             "date": "Tarih",
             "product": "Girdi",
-            "rate_per_da": "Miktar / dönüm",
+            "rate_per_da": "Miktar / Dekar",
             "unit": "Birim",
-            "unit_price": "Birim fiyat (TL)",
+            "unit_price": "Fiyat (TL)",
             "note": "Not",
         }
         widgets = {
@@ -369,7 +365,7 @@ class ApplicationForm(DaisyFormMixin, forms.ModelForm):
             "planting": "Ekim",
             "date": "Tarih",
             "product": "Girdi",
-            "rate_per_da": "Doz / dönüm",
+            "rate_per_da": "Doz / Dekar",
             "quantity": "Miktar",
             "unit": "Birim",
             "note": "Not",
@@ -421,3 +417,18 @@ class CostForm(DaisyFormMixin, forms.ModelForm):
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         _setup_planting_field(self, user)
+        unit_choices = [("", "Birim seçin")] + list(InputItem.Unit.choices)
+        known_values = {value for value, _ in unit_choices}
+        current_unit = (
+            self.data.get(self.add_prefix("unit"))
+            if self.is_bound
+            else (self.initial.get("unit") or getattr(self.instance, "unit", "") or "")
+        )
+        if current_unit and current_unit not in known_values:
+            unit_choices.append((current_unit, current_unit))
+        self.fields["unit"] = forms.ChoiceField(
+            label="Birim",
+            choices=unit_choices,
+            required=False,
+            widget=forms.Select(attrs={"class": "select w-full"}),
+        )

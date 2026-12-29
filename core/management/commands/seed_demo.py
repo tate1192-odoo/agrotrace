@@ -12,7 +12,7 @@ from django.db import transaction
 from core.models import (
     Application, Aspect, Block, Cost, Crop, DailyClimate, Document, Fertilizer,
     Harvest, InputItem, Locality, Measurement, Norm, Parcel, Planting, User,
-    WaterSource,
+    WaterSource, normalize_catalog_name, normalize_crop_name,
 )
 
 DEFAULT_YEAR = 2026
@@ -86,13 +86,13 @@ DEMO_DATASETS = {
         ),
         "crops": (
             {
-                "name": "nohut",
+                "name": "Nohut",
                 "parcel": "900/1",
                 "planted_on": (4, 5),
                 "harvested_on": (8, 10),
                 "fertilizers": ("DAP", "Amonyum sülfat"),
                 "norms": (
-                    {"item": "tohum", "kind": Norm.Kind.SEED, "rate": "12", "price": "100", "unit": "kg", "date": (4, 5)},
+                    {"item": "Tohum", "kind": Norm.Kind.SEED, "rate": "12", "price": "100", "unit": "kg", "date": (4, 5)},
                     {"item": "DAP", "kind": Norm.Kind.FERTILIZER, "rate": "10", "price": "20", "unit": "kg", "date": (4, 5)},
                     {"item": "Amonyum sülfat", "kind": Norm.Kind.FERTILIZER, "rate": "15", "price": "15", "unit": "kg", "date": (5, 20)},
                 ),
@@ -103,13 +103,13 @@ DEMO_DATASETS = {
                 "harvest": {"kg_per_da": "180", "moisture_pct": 12.0, "price_per_kg": "32", "note": "Kuru hasat"},
             },
             {
-                "name": "buğday",
+                "name": "Buğday",
                 "parcel": "900/2",
                 "planted_on": (3, 1),
                 "harvested_on": (7, 20),
                 "fertilizers": ("DAP", "Üre"),
                 "norms": (
-                    {"item": "tohum", "kind": Norm.Kind.SEED, "rate": "20", "price": "75", "unit": "kg", "date": (3, 1)},
+                    {"item": "Tohum", "kind": Norm.Kind.SEED, "rate": "20", "price": "75", "unit": "kg", "date": (3, 1)},
                     {"item": "DAP", "kind": Norm.Kind.FERTILIZER, "rate": "15", "price": "20", "unit": "kg", "date": (3, 1)},
                     {"item": "Üre", "kind": Norm.Kind.FERTILIZER, "rate": "20", "price": "25", "unit": "kg", "date": (4, 10)},
                     {"item": "Çapa", "kind": Norm.Kind.LABOR, "rate": "1", "price": "325", "unit": "da", "date": (4, 20)},
@@ -170,13 +170,13 @@ DEMO_DATASETS = {
         ),
         "crops": (
             {
-                "name": "mercimek",
+                "name": "Mercimek",
                 "parcel": "910/1",
                 "planted_on": (3, 15),
                 "harvested_on": (7, 25),
                 "fertilizers": ("DAP", "Amonyum sülfat"),
                 "norms": (
-                    {"item": "tohum", "kind": Norm.Kind.SEED, "rate": "8", "price": "90", "unit": "kg", "date": (3, 15)},
+                    {"item": "Tohum", "kind": Norm.Kind.SEED, "rate": "8", "price": "90", "unit": "kg", "date": (3, 15)},
                     {"item": "DAP", "kind": Norm.Kind.FERTILIZER, "rate": "8", "price": "20", "unit": "kg", "date": (3, 15)},
                     {"item": "Amonyum sülfat", "kind": Norm.Kind.FERTILIZER, "rate": "10", "price": "15", "unit": "kg", "date": (4, 25)},
                 ),
@@ -187,13 +187,13 @@ DEMO_DATASETS = {
                 "harvest": {"kg_per_da": "140", "moisture_pct": 12.0, "price_per_kg": "28", "note": "Kuru hasat"},
             },
             {
-                "name": "arpa",
+                "name": "Arpa",
                 "parcel": "910/2",
                 "planted_on": (3, 20),
                 "harvested_on": (7, 15),
                 "fertilizers": ("DAP", "Üre"),
                 "norms": (
-                    {"item": "tohum", "kind": Norm.Kind.SEED, "rate": "18", "price": "60", "unit": "kg", "date": (3, 20)},
+                    {"item": "Tohum", "kind": Norm.Kind.SEED, "rate": "18", "price": "60", "unit": "kg", "date": (3, 20)},
                     {"item": "DAP", "kind": Norm.Kind.FERTILIZER, "rate": "10", "price": "20", "unit": "kg", "date": (3, 20)},
                     {"item": "Üre", "kind": Norm.Kind.FERTILIZER, "rate": "12", "price": "25", "unit": "kg", "date": (4, 15)},
                     {"item": "Çapa", "kind": Norm.Kind.LABOR, "rate": "1", "price": "140", "unit": "da", "date": (4, 28)},
@@ -285,7 +285,7 @@ class Command(BaseCommand):
         WaterSource.objects.filter(user=user).delete()
 
     def _product(self, name, kind, unit=None):
-        clean_name = " ".join((name or "").split())
+        clean_name = normalize_catalog_name(name)
         product = InputItem.objects.filter(name__iexact=clean_name).first()
         if product is None:
             product = InputItem.objects.create(
@@ -337,7 +337,7 @@ class Command(BaseCommand):
             parcels[parcel.cadastral_no] = parcel
 
         for crop_data in data["crops"]:
-            crop, _ = Crop.objects.get_or_create(name=crop_data["name"])
+            crop, _ = Crop.objects.get_or_create(name=normalize_crop_name(crop_data["name"]))
             parcel = parcels[crop_data["parcel"]]
             decares = parcel.decare
             planted_on = date(year, *crop_data["planted_on"])

@@ -154,7 +154,7 @@ class PlantingAdmin(UnfoldModelAdmin):
     filter_horizontal = ("fertilizers",)
     list_select_related = ("parcel", "crop", "parcel__user")
 
-    @admin.display(description="dönüm", ordering="parcel__decare")
+    @admin.display(description="dekar", ordering="parcel__decare")
     def parcel_decare(self, obj):
         return obj.parcel.decare
 

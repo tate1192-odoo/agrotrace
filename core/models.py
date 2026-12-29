@@ -102,9 +102,44 @@ class UserScopedModel(models.Model):
         abstract = True
 
 
+CATALOG_ACRONYMS = frozenset({"DAP", "NPK", "MAP"})
+
+
+def lower_tr(text):
+    """Lowercase with Turkish I/İ rules (Python's .lower() is not locale-aware)."""
+    return "".join({"I": "ı", "İ": "i"}.get(ch, ch.lower()) for ch in (text or ""))
+
+
+def upper_tr_first(text):
+    """Uppercase only the first character with Turkish I/İ rules."""
+    if not text:
+        return text
+    first = {"i": "İ", "ı": "I"}.get(text[0], text[0].upper())
+    return first + text[1:]
+
+
+def normalize_catalog_name(value):
+    """Canonical display name: single-spaced, each word capitalized (acronyms kept).
+
+    Examples: 'nohut' -> 'Nohut', 'kırmızı nohut' -> 'Kırmızı Nohut',
+    'ıspanak' -> 'Ispanak', 'isirgan' -> 'İsirgan', 'DAP' -> 'DAP'.
+    """
+    words = " ".join((value or "").split()).split(" ")
+    cleaned = []
+    for word in words:
+        if not word:
+            continue
+        if word.upper() in CATALOG_ACRONYMS:
+            cleaned.append(word.upper())
+            continue
+        lowered = lower_tr(word)
+        cleaned.append(upper_tr_first(lowered))
+    return " ".join(cleaned)
+
+
 def normalize_crop_name(value):
-    """Canonical crop spelling: trimmed, single-spaced, lowercase."""
-    return " ".join((value or "").split()).lower()
+    """Canonical crop spelling: trimmed, single-spaced, title-cased."""
+    return normalize_catalog_name(value)
 
 
 class Crop(models.Model):
@@ -207,7 +242,7 @@ class InputItem(models.Model):
     class Unit(models.TextChoices):
         KG = "kg", "kg"
         LT = "lt", "litre"
-        DA = "da", "dönüm"
+        DA = "da", "dekar"
         ADET = "adet", "adet"
         SAAT = "saat", "saat"
         M3 = "m3", "m³"
@@ -238,7 +273,7 @@ class InputItem(models.Model):
         return cls.kind_units.get(kind, cls.Unit.KG)
 
     def clean(self):
-        self.name = normalize_lookup_name(self.name)
+        self.name = normalize_catalog_name(self.name)
         if not self.name:
             raise ValidationError({"name": "Girdi adı zorunlu."})
         qs = InputItem.objects.filter(name__iexact=self.name)
@@ -248,7 +283,7 @@ class InputItem(models.Model):
             raise ValidationError({"name": "Bu girdi zaten kayıtlı."})
 
     def save(self, *args, **kwargs):
-        self.name = normalize_lookup_name(self.name)
+        self.name = normalize_catalog_name(self.name)
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -337,7 +372,7 @@ class Parcel(UserScopedModel):
     locality = models.ForeignKey(Locality, verbose_name="mevki", null=True, blank=True, on_delete=models.SET_NULL, related_name="parcels")
     block = models.ForeignKey(Block, verbose_name="blok", null=True, blank=True, on_delete=models.SET_NULL, related_name="parcels")
     kind = models.CharField("nitelik", max_length=10, choices=Kind.choices, default=Kind.FIELD)
-    decare = models.DecimalField("dönüm", max_digits=10, decimal_places=2, null=True, blank=True)
+    decare = models.DecimalField("dekar", max_digits=10, decimal_places=2, null=True, blank=True)
     elevation_m = models.FloatField("rakım (m)", null=True, blank=True)
     slope_pct = models.FloatField("eğim (%)", null=True, blank=True)
     aspect = models.ForeignKey(Aspect, verbose_name="bakı yönü", null=True, blank=True, on_delete=models.SET_NULL, related_name="parcels")
@@ -378,7 +413,7 @@ class Parcel(UserScopedModel):
         if self.water_id and self.user_id and self.water.user_id != self.user_id:
             errors["water"] = "Su kaynağı bu kullanıcıya ait değil."
         if self.decare is not None and self.decare < 0:
-            errors["decare"] = "Dönüm negatif olamaz."
+            errors["decare"] = "Dekar negatif olamaz."
         if self.slope_pct is not None and not 0 <= self.slope_pct <= 100:
             errors["slope_pct"] = "Eğim 0 ile 100 arasında olmalıdır."
         if self.lat is not None and not -90 <= self.lat <= 90:
@@ -444,11 +479,11 @@ class Norm(UserScopedModel):
     product = models.ForeignKey(
         InputItem, verbose_name="girdi", on_delete=models.PROTECT, related_name="norms"
     )
-    rate_per_da = models.DecimalField("miktar / dönüm", max_digits=12, decimal_places=2)
+    rate_per_da = models.DecimalField("miktar / dekar", max_digits=12, decimal_places=2)
     unit = models.CharField(
         "birim", max_length=10, choices=InputItem.Unit.choices, blank=True, default=""
     )
-    unit_price = models.DecimalField("birim fiyat", max_digits=12, decimal_places=2, null=True, blank=True)
+    unit_price = models.DecimalField("fiyat", max_digits=12, decimal_places=2, null=True, blank=True)
     note = models.TextField("not", blank=True)
 
     class Meta:
@@ -479,7 +514,7 @@ class Norm(UserScopedModel):
         if self.rate_per_da is not None and self.rate_per_da < 0:
             errors["rate_per_da"] = "Miktar negatif olamaz."
         if self.unit_price is not None and self.unit_price < 0:
-            errors["unit_price"] = "Birim fiyat negatif olamaz."
+            errors["unit_price"] = "Fiyat negatif olamaz."
         if errors:
             raise ValidationError(errors)
 
@@ -499,7 +534,7 @@ class Application(models.Model):
     product = models.ForeignKey(
         InputItem, verbose_name="girdi", on_delete=models.PROTECT, related_name="applications"
     )
-    rate_per_da = models.DecimalField("doz / dönüm", max_digits=10, decimal_places=2, null=True, blank=True)
+    rate_per_da = models.DecimalField("doz / dekar", max_digits=10, decimal_places=2, null=True, blank=True)
     quantity = models.DecimalField("miktar", max_digits=10, decimal_places=2, null=True, blank=True)
     unit = models.CharField(
         "birim", max_length=10, choices=InputItem.Unit.choices, blank=True, default=""
@@ -581,13 +616,13 @@ class Harvest(models.Model):
             if self.total_kg is not None and self.kg_per_da is not None:
                 expected = q2(self.kg_per_da * decares)
                 if abs(self.total_kg - expected) > Decimal("0.01"):
-                    errors["total_kg"] = "Toplam kg, kg/da × parsel dönümü ile uyumlu olmalıdır."
+                    errors["total_kg"] = "Toplam kg, kg/da × parsel dekari ile uyumlu olmalıdır."
             elif self.total_kg is None and self.kg_per_da is not None:
                 self.total_kg = q2(self.kg_per_da * decares)
             elif self.kg_per_da is None and self.total_kg is not None:
                 self.kg_per_da = q2(self.total_kg / decares)
         elif planting is not None and self.total_kg is not None and self.kg_per_da is None:
-            errors["kg_per_da"] = "Parsel dönümü girilmeden kg/da hesaplanamaz."
+            errors["kg_per_da"] = "Parsel dekari girilmeden kg/da hesaplanamaz."
 
         if self.total_kg is not None and self.total_kg >= 0:
             if self.price_per_kg is not None and self.revenue_try is not None:
@@ -615,13 +650,13 @@ class Cost(models.Model):
     item = models.CharField("kalem", max_length=100)
     unit = models.CharField("birim", max_length=20, blank=True)
     quantity = models.DecimalField("miktar", max_digits=10, decimal_places=2, null=True, blank=True)
-    unit_price = models.DecimalField("birim fiyat", max_digits=12, decimal_places=2, null=True, blank=True)
+    unit_price = models.DecimalField("fiyat", max_digits=12, decimal_places=2, null=True, blank=True)
     amount_try = models.DecimalField("tutar (TL)", max_digits=14, decimal_places=2, null=True, blank=True)
     note = models.TextField("not", blank=True)
 
     class Meta:
-        verbose_name = "maliyet"
-        verbose_name_plural = "maliyetler"
+        verbose_name = "gider"
+        verbose_name_plural = "giderler"
 
     def clean(self):
         errors = {}
@@ -638,7 +673,7 @@ class Cost(models.Model):
         elif self.amount_try is not None and self.quantity is not None and self.unit_price is not None:
             expected = q2(self.quantity * self.unit_price)
             if abs(self.amount_try - expected) > Decimal("0.01"):
-                errors["amount_try"] = "Tutar, miktar × birim fiyat ile uyumlu olmalıdır."
+                errors["amount_try"] = "Tutar, miktar × fiyat ile uyumlu olmalıdır."
         planting = self.planting if self.planting_id else None
         validate_season_date(planting, self.date, errors)
         if errors:

@@ -1,10 +1,10 @@
 {% extends "core/base.html" %}
 {% load static agrotrace %}
-{% block title %}{% if is_new %}Yeni {{ singular|lower }}{% else %}{{ singular }} düzenle{% endif %}{% endblock %}
+{% block title %}{% if is_new %}Yeni {{ singular }}{% else %}{{ singular }} Düzenle{% endif %}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <h1 class="page-title">{% if is_new %}Yeni {{ singular|lower }}{% else %}{{ singular }} düzenle{% endif %}</h1>
+    <h1 class="page-title">{% if is_new %}Yeni {{ singular }}{% else %}{{ singular }} Düzenle{% endif %}</h1>
     <p class="page-subtitle">Kayıt bilgilerini düzenli olarak doldurun.</p>
   </div>
   <a class="btn btn-sm bg-base-100 border border-base-300" href="{% url 'record_list' kind %}">← {{ plural }}</a>
@@ -31,8 +31,8 @@
 {% if related %}
 <section class="mt-8">
   <div class="mb-4">
-    <h2 class="text-lg font-semibold">İlişkili kayıtlar</h2>
-    <p class="text-xs opacity-60">Bu ekime bağlı uygulama, hasat ve maliyet kayıtları.</p>
+    <h2 class="text-lg font-semibold">İlişkili Kayıtlar</h2>
+    <p class="text-xs opacity-60">Bu ekime bağlı uygulama, hasat ve gider kayıtları.</p>
   </div>
 
   <div class="table-card mb-6">
@@ -91,8 +91,8 @@
 
   <div class="table-card mb-6">
     <div class="card-head">
-      <h3 class="card-title">Maliyetler ({{ related.costs|length }})</h3>
-      <a class="btn btn-outline btn-xs" href="{% url 'record_new' 'cost' %}?planting={{ form.instance.pk }}">+ Maliyet</a>
+      <h3 class="card-title">Giderler ({{ related.costs|length }})</h3>
+      <a class="btn btn-outline btn-xs" href="{% url 'record_new' 'cost' %}?planting={{ form.instance.pk }}">+ Gider</a>
     </div>
     {% if related.costs %}
     <div class="table-scroll">
@@ -112,7 +112,7 @@
       </table>
     </div>
     {% else %}
-    <p class="p-5 text-sm opacity-60">Henüz maliyet kaydı yok.</p>
+    <p class="p-5 text-sm opacity-60">Henüz gider kaydı yok.</p>
     {% endif %}
   </div>
 </section>
