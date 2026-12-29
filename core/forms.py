@@ -1,9 +1,11 @@
 from django import forms
+from django.db import transaction
 from django.utils import timezone
 
 from .models import (
-    Application, Block, Cost, Crop, Harvest, Norm, Parcel, Planting,
-    normalize_crop_name, normalize_phone,
+    Application, Aspect, Block, Cost, Crop, Fertilizer, Harvest, Locality, Norm,
+    Parcel, Planting, WaterSource, normalize_crop_name, normalize_lookup_name,
+    normalize_phone,
 )
 
 
@@ -50,12 +52,11 @@ class CropForm(forms.ModelForm):
         name = normalize_crop_name(self.cleaned_data.get("name"))
         if not name:
             raise forms.ValidationError("Ürün adı zorunlu.")
-        if self.user is not None:
-            qs = Crop.objects.filter(user=self.user, name=name)
-            if self.instance and self.instance.pk:
-                qs = qs.exclude(pk=self.instance.pk)
-            if qs.exists():
-                raise forms.ValidationError("Bu ürün zaten kayıtlı.")
+        qs = Crop.objects.filter(name=name)
+        if self.instance and self.instance.pk:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise forms.ValidationError("Bu ürün zaten kayıtlı.")
         return name
 
 
@@ -88,9 +89,20 @@ class BlockForm(forms.ModelForm):
 
 
 class ParcelForm(forms.ModelForm):
+    new_locality = forms.CharField(
+        label="Yeni mevki", max_length=80, required=False,
+        help_text="Listede yoksa mevki adını yaz; kayıtla birlikte eklenir.",
+        widget=forms.TextInput(attrs={"placeholder": "örn. Pazarsu"}),
+    )
+    new_water = forms.CharField(
+        label="Yeni su kaynağı", max_length=120, required=False,
+        help_text="Listede yoksa su kaynağı adını yaz; kayıtla birlikte eklenir.",
+        widget=forms.TextInput(attrs={"placeholder": "örn. Pazarsu çayı"}),
+    )
+
     class Meta:
         model = Parcel
-        fields = ["cadastral_no", "locality", "block", "kind", "decare", "elevation_m", "slope_pct", "aspect", "climate_cell", "notes"]
+        fields = ["cadastral_no", "locality", "block", "kind", "decare", "elevation_m", "slope_pct", "aspect", "water", "climate_cell", "notes"]
         labels = {
             "cadastral_no": "Ada / parsel",
             "locality": "Mevki",
@@ -100,13 +112,12 @@ class ParcelForm(forms.ModelForm):
             "elevation_m": "Rakım (m)",
             "slope_pct": "Eğim (%)",
             "aspect": "Bakı yönü",
+            "water": "Su kaynağı",
             "climate_cell": "İklim hücresi",
             "notes": "Not",
         }
         widgets = {
             "cadastral_no": forms.TextInput(attrs={"placeholder": "örn. 705/6"}),
-            "locality": forms.TextInput(attrs={"placeholder": "örn. Pazarsu"}),
-            "aspect": forms.TextInput(attrs={"placeholder": "örn. KB, KD, B"}),
             "notes": forms.Textarea(attrs={"rows": 2}),
         }
 
@@ -117,8 +128,26 @@ class ParcelForm(forms.ModelForm):
         self.fields["block"].empty_label = "Blok yok (isteğe bağlı)"
         if user is not None:
             self.fields["block"].queryset = Block.objects.filter(user=user)
+            self.fields["locality"].queryset = Locality.objects.filter(user=user)
+            self.fields["water"].queryset = WaterSource.objects.filter(user=user)
         else:
             self.fields["block"].queryset = Block.objects.none()
+            self.fields["locality"].queryset = Locality.objects.none()
+            self.fields["water"].queryset = WaterSource.objects.none()
+        self.fields["locality"].empty_label = "Mevki yok (isteğe bağlı)"
+        self.fields["aspect"].queryset = Aspect.objects.all()
+        self.fields["aspect"].empty_label = "Bakı yönü yok (isteğe bağlı)"
+        self.fields["water"].empty_label = "Su kaynağı yok (isteğe bağlı)"
+        order = []
+        for name in self.fields:
+            if name in ("new_locality", "new_water"):
+                continue
+            order.append(name)
+            if name == "locality":
+                order.append("new_locality")
+            if name == "water":
+                order.append("new_water")
+        self.order_fields(order)
 
     def clean_cadastral_no(self):
         cadastral_no = (self.cleaned_data.get("cadastral_no") or "").strip()
@@ -130,44 +159,85 @@ class ParcelForm(forms.ModelForm):
                 raise forms.ValidationError("Bu ada/parsel zaten kayıtlı.")
         return cadastral_no
 
+    def clean(self):
+        cleaned_data = super().clean()
+        if self.errors:
+            return cleaned_data
+        for field, text_field, model in (("locality", "new_locality", Locality), ("water", "new_water", WaterSource)):
+            new_name = normalize_lookup_name(cleaned_data.get(text_field) or "")
+            selected = cleaned_data.get(field)
+            if new_name and selected is not None:
+                self.add_error(text_field, "Seçim yaptınız; yeni ad alanını boş bırakın.")
+            elif new_name:
+                if self.user is None:
+                    self.add_error(text_field, "Yeni kayıt eklemek için kullanıcı gerekli.")
+                else:
+                    existing = model.objects.filter(user=self.user, name__iexact=new_name).first()
+                    cleaned_data[field] = existing if existing is not None else model(user=self.user, name=new_name)
+        return cleaned_data
+
+    def _get_validation_exclusions(self):
+        exclude = super()._get_validation_exclusions()
+        for field in ("locality", "water"):
+            value = self.cleaned_data.get(field)
+            if value is not None and value.pk is None:
+                exclude.add(field)
+        return exclude
+
+    def save(self, commit=True):
+        with transaction.atomic():
+            obj = super().save(commit=False)
+            for field in ("locality", "water"):
+                value = getattr(obj, field, None)
+                if value is not None and value.pk is None:
+                    row, _ = value.__class__.objects.get_or_create(user=self.user, name=value.name)
+                    setattr(obj, field, row)
+            if commit:
+                obj.save()
+                self.save_m2m()
+        return obj
+
 
 class CropChoiceMixin:
-    """Restrict crop dropdown to the signed-in user's crop catalogue."""
+    """Select from the shared crop catalogue."""
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.user = user
         field = self.fields.get("crop")
         if field is not None:
-            field.queryset = Crop.objects.filter(user=user) if user is not None else Crop.objects.none()
+            field.queryset = Crop.objects.all()
             field.empty_label = "Ürün seçin"
 
 
 class PlantingForm(CropChoiceMixin, forms.ModelForm):
     class Meta:
         model = Planting
-        fields = ["parcel", "crop", "planted_on", "harvested_on", "status", "note"]
+        fields = ["parcel", "crop", "planted_on", "harvested_on", "status", "fertilizers", "note"]
         labels = {
             "parcel": "Parsel",
             "crop": "Ürün",
             "planted_on": "Ekim tarihi",
             "harvested_on": "Hasat tarihi",
             "status": "Durum",
+            "fertilizers": "Gübreler",
             "note": "Not",
         }
         widgets = {
             "planted_on": forms.DateInput(attrs={"type": "date"}),
             "harvested_on": forms.DateInput(attrs={"type": "date"}),
+            "fertilizers": forms.CheckboxSelectMultiple,
             "note": forms.Textarea(attrs={"rows": 2, "placeholder": "İsteğe bağlı not"}),
         }
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, user=user, **kwargs)
         if user is not None:
-            self.fields["parcel"].queryset = Parcel.objects.filter(user=user).order_by("locality", "cadastral_no")
+            self.fields["parcel"].queryset = Parcel.objects.filter(user=user).order_by("locality__name", "cadastral_no")
         else:
             self.fields["parcel"].queryset = Parcel.objects.none()
         self.fields["parcel"].empty_label = "Parsel seçin"
+        self.fields["fertilizers"].queryset = Fertilizer.objects.all()
         self.fields["planted_on"].help_text = "Yıl, ekim tarihinin yılından otomatik alınır."
 
     def clean(self):

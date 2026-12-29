@@ -4,7 +4,7 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from core.models import Block, Parcel, User
+from core.models import Aspect, Block, Locality, Parcel, User, WaterSource, normalize_lookup_name
 
 DATA_DIR = Path(settings.BASE_DIR) / "veri"
 
@@ -77,11 +77,16 @@ class Command(BaseCommand):
         count = 0
         for row in slopes:
             cadastral_no = row["ada_parsel"].strip()
-            locality = row["mevki"].strip()
-            block, _ = Block.objects.get_or_create(user=user, name=BLOCK_MAP.get(locality, locality))
+            locality_name = normalize_lookup_name(row["mevki"])
+            block, _ = Block.objects.get_or_create(user=user, name=BLOCK_MAP.get(locality_name, locality_name))
+            locality, _ = Locality.objects.get_or_create(user=user, name=locality_name)
+            aspect_name = normalize_lookup_name(row.get("baki_yon"))
+            aspect = Aspect.objects.get_or_create(name=aspect_name)[0] if aspect_name else None
+            water_name_text = normalize_lookup_name((water.get(cadastral_no, {}) or {}).get("akarsu_adi"))
+            water_source = WaterSource.objects.get_or_create(user=user, name=water_name_text)[0] if water_name_text else None
             w = water.get(cadastral_no, {})
             k = calibrated.get(cadastral_no, {})
-            kind = Parcel.Kind.MEADOW if "çayır" in locality.lower() else Parcel.Kind.FIELD
+            kind = Parcel.Kind.MEADOW if "çayır" in locality_name.lower() else Parcel.Kind.FIELD
             Parcel.objects.update_or_create(
                 user=user,
                 cadastral_no=cadastral_no,
@@ -93,11 +98,11 @@ class Command(BaseCommand):
                     "decare": to_float(k.get("donum")),
                     "elevation_m": to_float(row.get("dem_merkez_m")),
                     "slope_pct": to_float(row.get("egim_pct")),
-                    "aspect": (row.get("baki_yon") or "").strip(),
+                    "aspect": aspect,
                     "lat": to_float(row.get("lat")),
                     "lon": to_float(row.get("lon")),
                     "water_distance_m": to_float(w.get("en_yakin_akarsu_m")),
-                    "water_name": (w.get("akarsu_adi") or "").strip(),
+                    "water": water_source,
                     "climate_cell": (k.get("era5_hucre") or "").strip(),
                     "gdd5_calibrated": to_float(k.get("gdd5_kalibre")),
                     "rain_calibrated_mm": to_float(k.get("yagis_kalibre_mm")),

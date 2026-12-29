@@ -6,9 +6,9 @@ from django.core.exceptions import ValidationError
 from django.contrib.auth.password_validation import validate_password
 
 from .models import (
-    Application, Block, Cost, Crop, DailyClimate, Document, Harvest,
-    HourlySoilClimate, Measurement, Norm, Parcel, Planting,
-    User,
+    Application, Aspect, Block, Cost, Crop, DailyClimate, Document, Fertilizer,
+    Harvest, HourlySoilClimate, Locality, Measurement, Norm, Parcel, Planting,
+    User, WaterSource,
 )
 from .models import normalize_phone
 
@@ -89,6 +89,31 @@ class UserAdmin(DjangoUserAdmin):
 
 @admin.register(Crop)
 class CropAdmin(admin.ModelAdmin):
+    list_display = ("name",)
+    search_fields = ("name",)
+
+
+@admin.register(Aspect)
+class AspectAdmin(admin.ModelAdmin):
+    list_display = ("name",)
+    search_fields = ("name",)
+
+
+@admin.register(Fertilizer)
+class FertilizerAdmin(admin.ModelAdmin):
+    list_display = ("name",)
+    search_fields = ("name",)
+
+
+@admin.register(Locality)
+class LocalityAdmin(admin.ModelAdmin):
+    list_display = ("name", "user")
+    list_filter = ("user",)
+    search_fields = ("name",)
+
+
+@admin.register(WaterSource)
+class WaterSourceAdmin(admin.ModelAdmin):
     list_display = ("name", "user")
     list_filter = ("user",)
     search_fields = ("name",)
@@ -104,7 +129,7 @@ class BlockAdmin(admin.ModelAdmin):
 class ParcelAdmin(admin.ModelAdmin):
     list_display = ("cadastral_no", "locality", "block", "kind", "decare", "climate_cell", "user")
     list_filter = ("user", "kind", "climate_cell", "block")
-    search_fields = ("cadastral_no", "locality")
+    search_fields = ("cadastral_no", "locality__name")
 
 
 @admin.register(Planting)
@@ -112,6 +137,7 @@ class PlantingAdmin(admin.ModelAdmin):
     list_display = ("year", "parcel", "crop", "variety", "decare", "planted_on", "harvested_on", "status")
     list_filter = ("year", "status", "parcel__user")
     search_fields = ("crop__name", "parcel__cadastral_no")
+    filter_horizontal = ("fertilizers",)
 
 
 @admin.register(Norm)

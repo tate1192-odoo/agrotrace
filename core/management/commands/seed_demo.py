@@ -3,7 +3,10 @@ import secrets
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from core.models import Application, Block, Crop, Harvest, Norm, Parcel, Planting, User
+from core.models import (
+    Application, Aspect, Block, Crop, Fertilizer, Harvest, Locality, Norm, Parcel,
+    Planting, User,
+)
 
 
 class Command(BaseCommand):
@@ -29,20 +32,24 @@ class Command(BaseCommand):
             user.save(update_fields=["password"])
 
         block, _ = Block.objects.get_or_create(user=user, name="Pazarsu")
-        nohut, _ = Crop.objects.get_or_create(user=user, name="nohut")
+        locality, _ = Locality.objects.get_or_create(user=user, name="Pazarsu")
+        aspect, _ = Aspect.objects.get_or_create(name="KD")
+        nohut, _ = Crop.objects.get_or_create(name="nohut")
+        dap, _ = Fertilizer.objects.get_or_create(name="DAP")
         p1, _ = Parcel.objects.get_or_create(
             user=user, cadastral_no="900/1",
-            defaults={"locality": "Pazarsu", "block": block, "kind": Parcel.Kind.FIELD, "decare": 30.0, "elevation_m": 1680, "slope_pct": 1.2, "aspect": "KD", "climate_cell": Parcel.ClimateCell.MERKEZ},
+            defaults={"locality": locality, "block": block, "kind": Parcel.Kind.FIELD, "decare": 30.0, "elevation_m": 1680, "slope_pct": 1.2, "aspect": aspect, "climate_cell": Parcel.ClimateCell.MERKEZ},
         )
         p2, _ = Parcel.objects.get_or_create(
             user=user, cadastral_no="900/2",
-            defaults={"locality": "Pazarsu", "block": block, "kind": Parcel.Kind.FIELD, "decare": 20.0, "elevation_m": 1682, "slope_pct": 1.5, "aspect": "KD", "climate_cell": Parcel.ClimateCell.MERKEZ},
+            defaults={"locality": locality, "block": block, "kind": Parcel.Kind.FIELD, "decare": 20.0, "elevation_m": 1682, "slope_pct": 1.5, "aspect": aspect, "climate_cell": Parcel.ClimateCell.MERKEZ},
         )
         for parcel in (p1, p2):
-            Planting.objects.get_or_create(
+            planting, _ = Planting.objects.get_or_create(
                 parcel=parcel, year=2027, crop=nohut,
                 defaults={"status": Planting.Status.PLAN, "decare": parcel.decare, "note": "Sadece demo"},
             )
+            planting.fertilizers.add(dap)
         norms = [
             ("tohum", Norm.Kind.SEED, 12.0, 100),
             ("DAP", Norm.Kind.FERTILIZER, 10.0, 20),

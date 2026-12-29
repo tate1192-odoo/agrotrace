@@ -72,16 +72,15 @@ def normalize_crop_name(value):
     return " ".join((value or "").split()).lower()
 
 
-class Crop(UserScopedModel):
-    """Per-user crop catalogue. Plantings and norms reference it by FK.
+class Crop(models.Model):
+    """Shared crop catalogue (admin-managed). Plantings and norms reference it by FK.
 
     Keyed by normalized name so 'Nohut'/'nohut'/'nohut ' can never split into
     two crops the order list fails to match together.
     """
-    name = models.CharField("ürün", max_length=60)
+    name = models.CharField("ürün", max_length=60, unique=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["user", "name"], name="crop_unique")]
         ordering = ["name"]
         verbose_name = "ürün"
         verbose_name_plural = "ürünler"
@@ -93,6 +92,81 @@ class Crop(UserScopedModel):
 
     def save(self, *args, **kwargs):
         self.name = normalize_crop_name(self.name)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+
+def normalize_lookup_name(value):
+    """Canonical spelling for parcel attribute catalogues: trimmed, single-spaced."""
+    return " ".join((value or "").split())
+
+
+class Aspect(models.Model):
+    """Shared slope-aspect catalogue (Kuzey, Güney, KD...)."""
+    name = models.CharField("bakı yönü", max_length=20, unique=True)
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "bakı yönü"
+        verbose_name_plural = "bakı yönleri"
+
+    def save(self, *args, **kwargs):
+        self.name = normalize_lookup_name(self.name)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+
+class Fertilizer(models.Model):
+    """Shared fertilizer catalogue (DAP, üre, azot...)."""
+    name = models.CharField("gübre", max_length=60, unique=True)
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "gübre"
+        verbose_name_plural = "gübreler"
+
+    def save(self, *args, **kwargs):
+        self.name = normalize_lookup_name(self.name)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+
+class Locality(UserScopedModel):
+    """Per-user locality (mevki) catalogue."""
+    name = models.CharField("mevki", max_length=80)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "name"], name="locality_unique")]
+        ordering = ["name"]
+        verbose_name = "mevki"
+        verbose_name_plural = "mevkiler"
+
+    def save(self, *args, **kwargs):
+        self.name = normalize_lookup_name(self.name)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+
+class WaterSource(UserScopedModel):
+    """Per-user water source catalogue (river, well, pond...)."""
+    name = models.CharField("su kaynağı", max_length=120)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "name"], name="water_source_unique")]
+        ordering = ["name"]
+        verbose_name = "su kaynağı"
+        verbose_name_plural = "su kaynakları"
+
+    def save(self, *args, **kwargs):
+        self.name = normalize_lookup_name(self.name)
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -126,18 +200,18 @@ class Parcel(UserScopedModel):
         PAZARSU = "pazarsu", "Pazarsu"
 
     cadastral_no = models.CharField("ada/parsel", max_length=30)
-    locality = models.CharField("mevki", max_length=80, blank=True)
+    locality = models.ForeignKey(Locality, verbose_name="mevki", null=True, blank=True, on_delete=models.SET_NULL, related_name="parcels")
     block = models.ForeignKey(Block, verbose_name="blok", null=True, blank=True, on_delete=models.SET_NULL, related_name="parcels")
     kind = models.CharField("nitelik", max_length=10, choices=Kind.choices, default=Kind.FIELD)
     cadastre_m2 = models.FloatField("kadastro m²", null=True, blank=True)
     decare = models.DecimalField("dönüm", max_digits=10, decimal_places=2, null=True, blank=True)
     elevation_m = models.FloatField("rakım (m)", null=True, blank=True)
     slope_pct = models.FloatField("eğim (%)", null=True, blank=True)
-    aspect = models.CharField("bakı yönü", max_length=10, blank=True)
+    aspect = models.ForeignKey(Aspect, verbose_name="bakı yönü", null=True, blank=True, on_delete=models.SET_NULL, related_name="parcels")
     lat = models.FloatField(null=True, blank=True)
     lon = models.FloatField(null=True, blank=True)
     water_distance_m = models.FloatField("su mesafesi (m)", null=True, blank=True)
-    water_name = models.CharField("su adı", max_length=120, blank=True)
+    water = models.ForeignKey(WaterSource, verbose_name="su kaynağı", null=True, blank=True, on_delete=models.SET_NULL, related_name="parcels")
     climate_cell = models.CharField("iklim hücresi", max_length=20, choices=ClimateCell.choices, blank=True)
     gdd5_calibrated = models.FloatField("kalibre GDD5", null=True, blank=True)
     rain_calibrated_mm = models.FloatField("kalibre yağış (mm)", null=True, blank=True)
@@ -152,17 +226,21 @@ class Parcel(UserScopedModel):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["user", "cadastral_no"], name="parcel_unique")]
-        ordering = ["locality", "cadastral_no"]
+        ordering = ["locality__name", "cadastral_no"]
         verbose_name = "parsel"
         verbose_name_plural = "parseller"
 
     def __str__(self):
-        return f"{self.cadastral_no} · {self.locality}"
+        return f"{self.cadastral_no} · {self.locality or ''}"
 
     def clean(self):
         errors = {}
         if self.block_id and self.user_id and self.block.user_id != self.user_id:
             errors["block"] = "Blok bu kullanıcıya ait değil."
+        if self.locality_id and self.user_id and self.locality.user_id != self.user_id:
+            errors["locality"] = "Mevki bu kullanıcıya ait değil."
+        if self.water_id and self.user_id and self.water.user_id != self.user_id:
+            errors["water"] = "Su kaynağı bu kullanıcıya ait değil."
         if self.decare is not None and self.decare < 0:
             errors["decare"] = "Dönüm negatif olamaz."
         if self.slope_pct is not None and not 0 <= self.slope_pct <= 100:
@@ -191,6 +269,7 @@ class Planting(models.Model):
     planted_on = models.DateField("ekim tarihi", null=True, blank=True)
     harvested_on = models.DateField("hasat tarihi", null=True, blank=True)
     status = models.CharField("durum", max_length=10, choices=Status.choices, default=Status.PLAN)
+    fertilizers = models.ManyToManyField(Fertilizer, verbose_name="gübreler", blank=True, related_name="plantings")
     note = models.TextField("not", blank=True)
 
     class Meta:
@@ -207,8 +286,6 @@ class Planting(models.Model):
             errors["decare"] = "Dönüm negatif olamaz."
         if self.planted_on and self.harvested_on and self.planted_on > self.harvested_on:
             errors["harvested_on"] = "Hasat tarihi ekim tarihinden önce olamaz."
-        if self.crop_id and self.parcel_id and self.crop.user_id != self.parcel.user_id:
-            errors["crop"] = "Ürün bu kullanıcıya ait değil."
         if errors:
             raise ValidationError(errors)
 
@@ -250,8 +327,6 @@ class Norm(UserScopedModel):
             errors["rate_kg_da"] = "Doz negatif olamaz."
         if self.unit_price is not None and self.unit_price < 0:
             errors["unit_price"] = "Birim fiyat negatif olamaz."
-        if self.crop_id and self.user_id and self.crop.user_id != self.user_id:
-            errors["crop"] = "Ürün bu kullanıcıya ait değil."
         if errors:
             raise ValidationError(errors)
 
