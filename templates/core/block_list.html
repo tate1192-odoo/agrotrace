@@ -1,39 +1,41 @@
 {% extends "core/base.html" %}
 {% block title %}Bloklar{% endblock %}
 {% block content %}
-<div class="flex items-center justify-between gap-3 flex-wrap mb-4">
+<div class="page-head">
   <div>
-    <h1 class="text-2xl font-bold">Bloklar</h1>
-    <p class="text-sm opacity-70">Parselleri gruplayan bloklar.</p>
+    <h1 class="page-title">Bloklar</h1>
+    <p class="page-subtitle">Parselleri gruplayan bloklar.</p>
   </div>
-  <a class="btn btn-primary btn-sm" href="{% url 'block_new' %}">＋ Yeni blok</a>
+  <a class="btn btn-primary btn-sm" href="{% url 'block_new' %}">+ Yeni blok</a>
 </div>
 
-<div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
-  <table class="table table-zebra table-sm">
-    <thead>
-      <tr><th>Blok</th><th>Yön / konum</th><th class="text-right">Parsel</th><th>Not</th><th></th></tr>
-    </thead>
-    <tbody>
-    {% for b in blocks %}
-      <tr>
-        <td><b>{{ b.name }}</b></td>
-        <td>{{ b.direction|default:"—" }}</td>
-        <td class="text-right">{{ b.parcel_count }}</td>
-        <td>{{ b.note|default:"—" }}</td>
-        <td class="text-right whitespace-nowrap">
-          <div class="flex gap-1 justify-end items-center">
-            <a class="link link-hover" href="{% url 'block_edit' b.pk %}">Düzenle</a>
-            <form method="post" action="{% url 'block_delete' b.pk %}" data-confirm="“{{ b.name }}” bloğunu silmek istediğinize emin misiniz? Parseller bloksuz kalır.">{% csrf_token %}
-              <button type="submit" class="btn btn-ghost btn-xs text-error" aria-label="Sil: {{ b.name }}">Sil</button>
-            </form>
-          </div>
-        </td>
-      </tr>
-    {% empty %}
-      <tr><td colspan="5">Henüz blok yok. <a class="link link-primary" href="{% url 'block_new' %}">＋ Yeni blok</a> ile ekleyebilirsiniz.</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
+<div class="table-card">
+  <div class="table-scroll">
+    <table class="data-table">
+      <thead>
+        <tr><th>Blok</th><th>Yön / konum</th><th class="text-right">Parsel</th><th>Not</th><th><span class="a11y-only">İşlemler</span></th></tr>
+      </thead>
+      <tbody>
+      {% for b in blocks %}
+        <tr>
+          <td class="font-semibold">{{ b.name }}</td>
+          <td>{{ b.direction|default:"—" }}</td>
+          <td class="text-right">{{ b.parcel_count }}</td>
+          <td class="max-w-xs truncate">{{ b.note|default:"—" }}</td>
+          <td class="text-right whitespace-nowrap">
+            <div class="flex gap-2 justify-end items-center">
+              <a class="text-link text-xs" href="{% url 'block_edit' b.pk %}">Düzenle</a>
+              <form method="post" action="{% url 'block_delete' b.pk %}" data-confirm="“{{ b.name }}” bloğunu silmek istediğinize emin misiniz? Parseller bloksuz kalır.">{% csrf_token %}
+                <button type="submit" class="btn btn-ghost btn-xs text-error" aria-label="Sil: {{ b.name }}">Sil</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5" class="py-10 text-center text-sm opacity-70">Henüz blok yok. <a class="text-link" href="{% url 'block_new' %}">+ Yeni blok</a> ile ekleyebilirsiniz.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </div>
 {% endblock %}

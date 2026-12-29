@@ -1,0 +1,9 @@
+{% if messages %}
+<div class="space-y-2 mb-5">
+  {% for m in messages %}
+  <div class="alert alert-soft {% if 'error' in m.tags %}alert-error{% elif 'success' in m.tags %}alert-success{% elif 'warning' in m.tags %}alert-warning{% else %}alert-info{% endif %}" role="{% if 'error' in m.tags or 'warning' in m.tags %}alert{% else %}status{% endif %}">
+    <span>{{ m }}</span>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}

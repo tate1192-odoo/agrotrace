@@ -8,48 +8,50 @@
 {% block extra_head %}{% endblock %}
 <link rel="stylesheet" href="{% static 'core/agrotrace.css' %}">
 </head>
-<body class="min-h-screen flex flex-col">
-<a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-box focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-content">İçeriğe geç</a>
+<body class="min-h-screen antialiased">
+<a href="#main-content" class="skip-link">İçeriğe geç</a>
 {% if user.is_authenticated %}
-<header class="bg-base-200 border-b border-base-300">
-  <div class="mx-auto max-w-6xl px-4">
-    <div class="navbar min-h-12 px-0">
-      <div class="navbar-start gap-1">
-        <details class="relative lg:hidden" id="mobile-menu">
-          <summary class="btn btn-ghost btn-square" style="list-style:none" aria-label="Menüyü aç">☰</summary>
-          <nav class="menu absolute left-0 z-50 mt-1 w-60 rounded-box border border-base-300 bg-base-100 p-2 shadow-xl" aria-label="Mobil menü">
-            {% for item in nav_items %}
-            <a href="{{ item.url }}" class="btn btn-ghost btn-sm justify-start {% if item.active %}btn-active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a>
-            {% endfor %}
-          </nav>
-        </details>
-        <a class="btn btn-ghost px-2 text-xl font-bold text-primary" href="{% url 'dashboard' %}">AgroTrace</a>
-      </div>
-      <div class="navbar-end gap-1">
-        <span class="hidden sm:inline text-sm opacity-70">{{ user.name }}</span>
-        <button type="button" id="theme-toggle" class="btn btn-ghost btn-sm btn-square" aria-label="{% if theme == 'dark' %}Açık temaya geç{% else %}Koyu temaya geç{% endif %}" title="{% if theme == 'dark' %}Açık temaya geç{% else %}Koyu temaya geç{% endif %}">
-          <span aria-hidden="true">{% if theme == "dark" %}☀{% else %}☾{% endif %}</span>
-        </button>
-        <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn btn-ghost btn-sm" type="submit">Çıkış</button></form>
-      </div>
-    </div>
-    <nav class="hidden lg:flex flex-wrap gap-1 pb-2" aria-label="Ana menü">
-      {% for item in nav_items %}
-      <a href="{{ item.url }}" class="btn btn-sm btn-ghost {% if item.active %}btn-active{% endif %}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a>
-      {% endfor %}
-    </nav>
-  </div>
-</header>
-{% endif %}
-<main id="main-content" tabindex="-1" class="mx-auto w-full max-w-6xl flex-1 p-4">
-{% if messages %}
-<div class="space-y-2 mb-4">
-  {% for m in messages %}<div class="alert alert-soft {% if 'error' in m.tags %}alert-error{% elif 'success' in m.tags %}alert-success{% elif 'warning' in m.tags %}alert-warning{% else %}alert-info{% endif %}" role="{% if 'error' in m.tags or 'warning' in m.tags %}alert{% else %}status{% endif %}"><span>{{ m }}</span></div>{% endfor %}
+<aside class="app-sidebar hidden lg:flex" aria-label="Kenar çubuğu">
+  {% include "core/_sidebar_nav.html" %}
+</aside>
+
+<div id="mobile-menu" class="mobile-drawer" role="dialog" aria-modal="true" aria-label="Mobil menü" hidden>
+  <div class="mobile-drawer-backdrop" data-mobile-close></div>
+  <aside class="mobile-drawer-panel relative flex flex-col bg-base-100">
+    <button type="button" class="icon-btn absolute top-3 right-3" data-mobile-close aria-label="Menüyü kapat">✕</button>
+    {% include "core/_sidebar_nav.html" with nav_label="Mobil menü" %}
+  </aside>
 </div>
 {% endif %}
-{% block content %}{% endblock %}
-</main>
-<footer class="footer footer-center p-4 text-sm opacity-60">AgroTrace · Tarla defteri · {{ today|date:"d.m.Y" }}</footer>
+<div class="flex min-h-screen flex-col {% if user.is_authenticated %}lg:pl-64{% endif %}">
+  {% if user.is_authenticated %}
+  <header class="app-topbar">
+    <div class="flex items-center gap-3 min-w-0">
+      <button type="button" id="mobile-menu-toggle" class="icon-btn lg:hidden" aria-label="Menüyü aç" aria-controls="mobile-menu" aria-expanded="false">
+        <svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <div class="flex items-center gap-2 min-w-0 text-sm">
+        <span class="hidden sm:inline opacity-50 font-medium">AgroTrace</span>
+        <span class="hidden sm:inline opacity-30" aria-hidden="true">/</span>
+        <span class="font-semibold text-base-content truncate">{{ page_title }}</span>
+      </div>
+    </div>
+    <div class="flex items-center gap-2">
+      <a href="{% url 'record_new' 'planting' %}" class="btn btn-primary btn-sm hidden md:inline-flex">+ Yeni ekim</a>
+      <button type="button" id="theme-toggle" class="icon-btn" aria-label="{% if theme == 'dark' %}Açık temaya geç{% else %}Koyu temaya geç{% endif %}" title="{% if theme == 'dark' %}Açık temaya geç{% else %}Koyu temaya geç{% endif %}">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{% if theme == "dark" %}<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>{% else %}<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>{% endif %}</svg>
+      </button>
+    </div>
+  </header>
+  {% endif %}
+
+  <main id="main-content" tabindex="-1" class="{% if user.is_authenticated %}app-main flex-1{% else %}flex-1 flex flex-col{% endif %}">
+    {% include "core/_messages.html" %}
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="px-6 pb-5 text-xs opacity-50{% if not user.is_authenticated %} text-center{% endif %}">AgroTrace · Tarla defteri · {{ today|date:"d.m.Y" }}</footer>
+</div>
 
 <dialog id="confirm-dialog" class="modal" aria-labelledby="confirm-title" aria-describedby="confirm-message">
   <div class="modal-box max-w-md">
@@ -65,14 +67,16 @@
 
 <script>
 (function () {
+  var iconSun = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>';
+  var iconMoon = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
   var button = document.getElementById("theme-toggle");
   if (button) {
     var updateLabel = function (theme) {
       var next = theme === "dark" ? "Açık temaya geç" : "Koyu temaya geç";
       button.setAttribute("aria-label", next);
       button.setAttribute("title", next);
-      var icon = button.querySelector("span");
-      if (icon) icon.textContent = theme === "dark" ? "☀" : "☾";
+      var svg = button.querySelector("svg");
+      if (svg) svg.innerHTML = theme === "dark" ? iconSun : iconMoon;
     };
     button.addEventListener("click", function () {
       var html = document.documentElement;
@@ -84,21 +88,35 @@
   }
 
   var mobileMenu = document.getElementById("mobile-menu");
-  if (mobileMenu) {
-    document.addEventListener("click", function (event) {
-      if (mobileMenu.open && !mobileMenu.contains(event.target)) mobileMenu.open = false;
+  var mobileToggle = document.getElementById("mobile-menu-toggle");
+  if (mobileMenu && mobileToggle) {
+    var openMenu = function () {
+      mobileMenu.hidden = false;
+      mobileToggle.setAttribute("aria-expanded", "true");
+      document.body.style.overflow = "hidden";
+      var closeBtn = mobileMenu.querySelector(".icon-btn");
+      if (closeBtn) closeBtn.focus();
+    };
+    var closeMenu = function () {
+      mobileMenu.hidden = true;
+      mobileToggle.setAttribute("aria-expanded", "false");
+      document.body.style.overflow = "";
+      mobileToggle.focus();
+    };
+    mobileToggle.addEventListener("click", function () {
+      if (mobileMenu.hidden) openMenu(); else closeMenu();
+    });
+    mobileMenu.querySelectorAll("[data-mobile-close]").forEach(function (el) {
+      el.addEventListener("click", closeMenu);
+    });
+    mobileMenu.querySelectorAll("nav a").forEach(function (link) {
+      link.addEventListener("click", function () {
+        mobileMenu.hidden = true;
+        document.body.style.overflow = "";
+      });
     });
     document.addEventListener("keydown", function (event) {
-      if (event.key === "Escape" && mobileMenu.open) {
-        mobileMenu.open = false;
-        var summary = mobileMenu.querySelector("summary");
-        if (summary) summary.focus();
-      }
-    });
-    mobileMenu.querySelectorAll("a").forEach(function (link) {
-      link.addEventListener("click", function () {
-        mobileMenu.open = false;
-      });
+      if (event.key === "Escape" && !mobileMenu.hidden) closeMenu();
     });
   }
 

@@ -2,23 +2,26 @@
 {% load static agrotrace %}
 {% block title %}{% if is_new %}Yeni {{ singular|lower }}{% else %}{{ singular }} düzenle{% endif %}{% endblock %}
 {% block content %}
-<div class="flex items-center justify-between gap-3 flex-wrap mb-4">
-  <h1 class="text-2xl font-bold">{% if is_new %}Yeni {{ singular|lower }}{% else %}{{ singular }} düzenle{% endif %}</h1>
-  <a class="btn btn-ghost btn-sm" href="{% url 'record_list' kind %}">← {{ plural }}</a>
+<div class="page-head">
+  <div>
+    <h1 class="page-title">{% if is_new %}Yeni {{ singular|lower }}{% else %}{{ singular }} düzenle{% endif %}</h1>
+    <p class="page-subtitle">Kayıt bilgilerini düzenli olarak doldurun.</p>
+  </div>
+  <a class="btn btn-sm bg-base-100 border border-base-300" href="{% url 'record_list' kind %}">← {{ plural }}</a>
 </div>
 
 {% if crop_missing %}
-<div class="alert alert-warning mb-4"><span>{% if can_manage_crops %}Henüz ürün yok. Ekim veya norm kaydı için önce <a class="link" href="{% url 'crop_new' %}">ürün ekleyin</a>.{% else %}Henüz ürün yok. Ekim veya norm kaydı için yöneticinize başvurun.{% endif %}</span></div>
+<div class="alert alert-warning mb-5"><span>{% if can_manage_crops %}Henüz ürün yok. Ekim veya norm kaydı için önce <a class="link" href="{% url 'crop_new' %}">ürün ekleyin</a>.{% else %}Henüz ürün yok. Ekim veya norm kaydı için yöneticinize başvurun.{% endif %}</span></div>
 {% endif %}
 
-<form method="post" class="card bg-base-100 border border-base-300 shadow-sm" novalidate>
+<form method="post" class="form-card" novalidate>
   <div class="card-body">
     {% csrf_token %}
     {% if kind == 'planting' %}
     <div id="planting-relations"></div>
     {% endif %}
     {% include "core/_form_fields.html" %}
-    <div class="card-actions justify-end mt-4">
+    <div class="form-actions">
       <a class="btn btn-ghost" href="{% url 'record_list' kind %}">Vazgeç</a>
       <button type="submit" class="btn btn-primary">Kaydet</button>
     </div>
@@ -27,18 +30,20 @@
 
 {% if related %}
 <section class="mt-8">
-  <h2 class="text-lg font-semibold">İlişkili kayıtlar</h2>
-  <p class="text-sm opacity-70 mb-3">Bu ekime bağlı uygulama, hasat ve maliyet kayıtları.</p>
+  <div class="mb-4">
+    <h2 class="text-lg font-semibold">İlişkili kayıtlar</h2>
+    <p class="text-xs opacity-60">Bu ekime bağlı uygulama, hasat ve maliyet kayıtları.</p>
+  </div>
 
-  <div class="mb-6">
-    <div class="flex items-center justify-between gap-2 flex-wrap mb-2">
-      <h3 class="font-semibold">Uygulamalar ({{ related.applications|length }})</h3>
-      <a class="btn btn-outline btn-sm" href="{% url 'record_new' 'application' %}?planting={{ form.instance.pk }}">＋ Uygulama</a>
+  <div class="table-card mb-6">
+    <div class="card-head">
+      <h3 class="card-title">Uygulamalar ({{ related.applications|length }})</h3>
+      <a class="btn btn-outline btn-xs" href="{% url 'record_new' 'application' %}?planting={{ form.instance.pk }}">+ Uygulama</a>
     </div>
     {% if related.applications %}
-    <div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
-      <table class="table table-zebra table-sm">
-        <thead><tr><th>Tarih</th><th>Tür</th><th>Girdi</th><th class="text-right">Miktar</th><th><span class="sr-only">İşlemler</span></th></tr></thead>
+    <div class="table-scroll">
+      <table class="data-table">
+        <thead><tr><th>Tarih</th><th>Tür</th><th>Girdi</th><th class="text-right">Miktar</th><th><span class="a11y-only">İşlemler</span></th></tr></thead>
         <tbody>
         {% for a in related.applications %}
           <tr>
@@ -46,26 +51,26 @@
             <td>{{ a.product.get_kind_display }}</td>
             <td>{{ a.product.name|default:"—" }}</td>
             <td class="text-right">{{ a.quantity|tr_num:"2" }} {{ a.unit_display }}</td>
-            <td class="text-right"><a class="link link-hover" href="{% url 'record_edit' 'application' a.pk %}">Düzenle</a></td>
+            <td class="text-right"><a class="text-link text-xs" href="{% url 'record_edit' 'application' a.pk %}">Düzenle</a></td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
     {% else %}
-    <p class="text-sm opacity-60">Henüz uygulama yok.</p>
+    <p class="p-5 text-sm opacity-60">Henüz uygulama yok.</p>
     {% endif %}
   </div>
 
-  <div class="mb-6">
-    <div class="flex items-center justify-between gap-2 flex-wrap mb-2">
-      <h3 class="font-semibold">Hasatlar ({{ related.harvests|length }})</h3>
-      <a class="btn btn-outline btn-sm" href="{% url 'record_new' 'harvest' %}?planting={{ form.instance.pk }}">＋ Hasat</a>
+  <div class="table-card mb-6">
+    <div class="card-head">
+      <h3 class="card-title">Hasatlar ({{ related.harvests|length }})</h3>
+      <a class="btn btn-outline btn-xs" href="{% url 'record_new' 'harvest' %}?planting={{ form.instance.pk }}">+ Hasat</a>
     </div>
     {% if related.harvests %}
-    <div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
-      <table class="table table-zebra table-sm">
-        <thead><tr><th>Tarih</th><th class="text-right">Verim (kg/da)</th><th class="text-right">Toplam (kg)</th><th class="text-right">Gelir</th><th><span class="sr-only">İşlemler</span></th></tr></thead>
+    <div class="table-scroll">
+      <table class="data-table">
+        <thead><tr><th>Tarih</th><th class="text-right">Verim (kg/da)</th><th class="text-right">Toplam (kg)</th><th class="text-right">Gelir</th><th><span class="a11y-only">İşlemler</span></th></tr></thead>
         <tbody>
         {% for h in related.harvests %}
           <tr>
@@ -73,26 +78,26 @@
             <td class="text-right">{{ h.kg_per_da|tr_num:"2" }}</td>
             <td class="text-right">{{ h.total_kg|tr_num:"2" }}</td>
             <td class="text-right">{{ h.revenue_try|money }}</td>
-            <td class="text-right"><a class="link link-hover" href="{% url 'record_edit' 'harvest' h.pk %}">Düzenle</a></td>
+            <td class="text-right"><a class="text-link text-xs" href="{% url 'record_edit' 'harvest' h.pk %}">Düzenle</a></td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
     {% else %}
-    <p class="text-sm opacity-60">Henüz hasat kaydı yok.</p>
+    <p class="p-5 text-sm opacity-60">Henüz hasat kaydı yok.</p>
     {% endif %}
   </div>
 
-  <div class="mb-6">
-    <div class="flex items-center justify-between gap-2 flex-wrap mb-2">
-      <h3 class="font-semibold">Maliyetler ({{ related.costs|length }})</h3>
-      <a class="btn btn-outline btn-sm" href="{% url 'record_new' 'cost' %}?planting={{ form.instance.pk }}">＋ Maliyet</a>
+  <div class="table-card mb-6">
+    <div class="card-head">
+      <h3 class="card-title">Maliyetler ({{ related.costs|length }})</h3>
+      <a class="btn btn-outline btn-xs" href="{% url 'record_new' 'cost' %}?planting={{ form.instance.pk }}">+ Maliyet</a>
     </div>
     {% if related.costs %}
-    <div class="overflow-x-auto bg-base-100 rounded-box border border-base-300">
-      <table class="table table-zebra table-sm">
-        <thead><tr><th>Tarih</th><th>Kalem</th><th class="text-right">Miktar</th><th class="text-right">Tutar</th><th><span class="sr-only">İşlemler</span></th></tr></thead>
+    <div class="table-scroll">
+      <table class="data-table">
+        <thead><tr><th>Tarih</th><th>Kalem</th><th class="text-right">Miktar</th><th class="text-right">Tutar</th><th><span class="a11y-only">İşlemler</span></th></tr></thead>
         <tbody>
         {% for c in related.costs %}
           <tr>
@@ -100,14 +105,14 @@
             <td>{{ c.item }}</td>
             <td class="text-right">{{ c.quantity|tr_num:"2" }} {{ c.unit|unit_symbol }}</td>
             <td class="text-right">{{ c.amount_try|money }}</td>
-            <td class="text-right"><a class="link link-hover" href="{% url 'record_edit' 'cost' c.pk %}">Düzenle</a></td>
+            <td class="text-right"><a class="text-link text-xs" href="{% url 'record_edit' 'cost' c.pk %}">Düzenle</a></td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
     {% else %}
-    <p class="text-sm opacity-60">Henüz maliyet kaydı yok.</p>
+    <p class="p-5 text-sm opacity-60">Henüz maliyet kaydı yok.</p>
     {% endif %}
   </div>
 </section>
