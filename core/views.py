@@ -114,7 +114,7 @@ def dashboard(request):
 
 @login_required
 def parcels(request):
-    qs = Parcel.objects.filter(user=request.user).select_related("block")
+    qs = Parcel.objects.filter(user=request.user).select_related("block", "locality", "aspect", "water")
     kind = request.GET.get("kind")
     if kind in dict(Parcel.Kind.choices):
         qs = qs.filter(kind=kind)
@@ -146,7 +146,7 @@ def parcel_form(request, pk=None):
 @login_required
 def crops(request):
     qs = (
-        Crop.objects.filter(user=request.user)
+        Crop.objects.all()
         .annotate(
             planting_count=Count("plantings", distinct=True),
             norm_count=Count("norms", distinct=True),
@@ -158,13 +158,11 @@ def crops(request):
 
 @login_required
 def crop_form(request, pk=None):
-    crop = get_object_or_404(Crop, pk=pk, user=request.user) if pk else None
+    crop = get_object_or_404(Crop, pk=pk) if pk else None
     if request.method == "POST":
         form = CropForm(request.POST, instance=crop, user=request.user)
         if form.is_valid():
-            saved = form.save(commit=False)
-            saved.user = request.user
-            saved.save()
+            saved = form.save()
             messages.success(request, f"Ürün kaydedildi: {saved.name}")
             return redirect("crops")
     else:
@@ -175,7 +173,7 @@ def crop_form(request, pk=None):
 @login_required
 @require_POST
 def crop_delete(request, pk):
-    crop = get_object_or_404(Crop, pk=pk, user=request.user)
+    crop = get_object_or_404(Crop, pk=pk)
     if crop.plantings.exists() or crop.norms.exists():
         messages.error(request, f"“{crop.name}” ekim veya norm kayıtlarında kullanılıyor; silinemez.")
     else:
@@ -283,12 +281,13 @@ RECORD_KINDS = {
         "singular": "Ekim",
         "model": Planting,
         "form": PlantingForm,
-        "list": lambda user: Planting.objects.filter(parcel__user=user).select_related("parcel", "crop").order_by("-year", "parcel__cadastral_no"),
+        "list": lambda user: Planting.objects.filter(parcel__user=user).select_related("parcel", "crop").prefetch_related("fertilizers").order_by("-year", "parcel__cadastral_no"),
         "lookup": lambda user: {"parcel__user": user},
         "columns": [
             ("Yıl", lambda o: o.year, True),
             ("Parsel", lambda o: f"{o.parcel.cadastral_no} · {o.parcel.locality}", False),
             ("Ürün", lambda o: o.crop, False),
+            ("Gübreler", lambda o: ", ".join(f.name for f in o.fertilizers.all()), False),
             ("Dönüm", lambda o: o.parcel.decare, True),
             ("Ekim", lambda o: _date(o.planted_on), False),
             ("Hasat", lambda o: _date(o.harvested_on), False),
@@ -443,7 +442,7 @@ def _record_form_context(request, kind, config, form, is_new, related=None):
         "singular": config["singular"],
         "plural": config["plural"],
         "is_new": is_new,
-        "crop_missing": "crop" in form.fields and not Crop.objects.filter(user=request.user).exists(),
+        "crop_missing": "crop" in form.fields and not Crop.objects.exists(),
         "related": related,
         "planting_relations": _planting_relation_props(form, is_new) if kind == "planting" else None,
     }
@@ -523,14 +522,14 @@ def api_records(request):
     plantings = (
         Planting.objects.filter(parcel__user=request.user)
         .select_related("parcel", "crop")
-        .prefetch_related("applications", "harvests", "costs")
+        .prefetch_related("applications", "harvests", "costs", "fertilizers")
         .order_by("-year", "parcel__cadastral_no")
     )
     for p in plantings:
         base = {
             "year": p.year,
             "parcel": p.parcel.cadastral_no,
-            "locality": p.parcel.locality,
+            "locality": p.parcel.locality.name if p.parcel.locality else "",
             "crop": p.crop.name,
         }
         rows.append({
@@ -538,6 +537,7 @@ def api_records(request):
             "kind": "Ekim",
             "date": p.planted_on.isoformat() if p.planted_on else "",
             "item": "",
+            "fertilizers": ", ".join(f.name for f in p.fertilizers.all()),
             "decare": p.parcel.decare,
             "rate_kg_da": None,
             "quantity_kg": None,

@@ -34,18 +34,19 @@ Giriş: `seed_demo` yeni demo kullanıcısı oluşturduğunda rastgele bir parol
 ## Kod düzeni
 
 - `config/` — ayarlar (`.env`), URL'ler
-- `core/models.py` — `User`; `user` FK'li `Block, Parcel, Crop, Norm, Measurement, Document`; `Planting` (parsel + yıl + ürün; yıl ekim tarihinden türetilir, dönüm parselden okunur) → `Application, Harvest, Cost`; ortak `DailyClimate, HourlySoilClimate`
-- `Crop` — kullanıcı bazlı ürün kataloğu; `Planting.crop` ve `Norm.crop` buna FK (`PROTECT`). Ad kayıtta normalize edilir (kırpılmış, tek boşluk, küçük harf); sipariş listesi parselleri `crop_id` üzerinden gruplar
+- `core/models.py` — `User`; `user` FK'li `Block, Parcel, Norm, Measurement, Document, Locality, WaterSource`; `Planting` (parsel + yıl + ürün; yıl ekim tarihinden türetilir, dönüm parselden okunur; `fertilizers` M2M) → `Application, Harvest, Cost`; ortak `Crop, Aspect, Fertilizer, DailyClimate, HourlySoilClimate`
+- Kataloglar — ortak (admin yönetir): `Crop` (buğday, arpa, mercimek, nohut, kimyon), `Aspect` (bakı yönü), `Fertilizer` (DAP, Üre, Azot); kullanıcı bazlı: `Locality` (mevki), `WaterSource` (su kaynağı). `Parcel.locality/aspect/water` FK (`SET_NULL`), `Planting.crop` ve `Norm.crop` `PROTECT`. Ürün adı normalize edilir (kırpılmış, tek boşluk, küçük harf); sipariş listesi parselleri `crop_id` üzerinden gruplar
 - Dönüm/doz/miktar/verim alanları `DecimalField`; para hesabı tek yerde (`order_list`) `Decimal` ile yapılır. `Planting.parcel` `PROTECT` (ekimi olan parsel silinemez), blok/parsel sahipliği model `clean()`'inde kontrol edilir
 - `Parcel` — dönüm, eğim, bakı, su + kalibre iklim alanları (`climate_cell`, `gdd5_calibrated`, `rain_calibrated_mm`, `last_frost/first_frost`, `season_start/season_end`); ekim dönümü ve sipariş listesi hesabı parselin dönümünü kullanır (eski `Planting.decare` kolonu geriye uyumluluk için durur)
 - `core/views.py` — `dashboard, parcels, parcel_form, crops, crop_form, crop_delete, blocks, block_form, block_delete, order_list, climate, login_view, logout_view`, `record_list/new/edit/delete`, `api_records`
-- `core/forms.py` — kullanıcı bazlı queryset'lerle formlar (`ParcelForm, BlockForm, CropForm, PlantingForm, NormForm, ApplicationForm, HarvestForm, CostForm`). Ürünler `/crops/` kataloğundan yönetilir; ekim/norm formları yalnızca seçim yapar. Ekim formunda yıl ekim tarihinden (yoksa içinde bulunulan yıldan) otomatik gelir, dönüm parselden okunur; yıl/çeşit/dönüm elle girilmez.
+- `core/forms.py` — kullanıcı bazlı queryset'lerle formlar (`ParcelForm, BlockForm, CropForm, PlantingForm, NormForm, ApplicationForm, HarvestForm, CostForm`). Ürünler ortak `/crops/` kataloğundan yönetilir; ekim/norm formları yalnızca seçim yapar. Parsel formunda mevki/su kaynağı kullanıcının kataloğundan seçilir, listede yoksa `Yeni mevki` / `Yeni su kaynağı` alanıyla kayıtla birlikte eklenir; bakı yönü ortak listeden seçilir. Ekim formunda gübreler çoklu seçimdir (`fertilizers`); yıl ekim tarihinden (yoksa içinde bulunulan yıldan) otomatik gelir, dönüm parselden okunur; yıl/çeşit/dönüm elle girilmez.
 - `core/climate.py` — kalibre iklim penceresi (1 Eki – 20 Tem): pencere sınırları, ay setleri ve istasyon katsayıları adlandırılmış sabitler; sorgu parametreli SQL ile çalışır. Kalibrasyonu tanımlı istasyon: `merkez` (`CALIBRATIONS`); diğerleri için pencere boş döner
-- `core/tests.py` — form scope, ürün kataloğu, kullanıcı sınırı, silme koruması, sipariş listesi hesabı, tarih doğrulaması ve iklim penceresi testleri
+- `core/tests.py` — form scope, ürün/tanım katalogları, kullanıcı sınırı, silme koruması, sipariş listesi hesabı, tarih doğrulaması, gübre M2M ve iklim penceresi testleri
 - `core/management/commands/` — `seed_demo, seed_parcels, seed_climate`
 - `templates/core/`, `static/core/agrotrace.css` — `theme` çerezi ile dark/light
+- `config/settings.py` — `UNFOLD` ayarı: admin markası ve sol menü grupları (Kayıtlar / Tanımlar); admin sınıfları `unfold.admin.ModelAdmin`'den türer (`AgroUserAdmin` = `DjangoUserAdmin` + `UnfoldModelAdmin`). `django-unfold` Python >=3.13 ister (CI 3.13)
 - `static/core/vendor/owl.js`, `static/core/js/agrotrace.js` — Odoo v20 OWL (3.0.0-beta.2) ile ekim formundaki reaktif yıl/parsel dönümü ilişki widget'ı (`PlantingRelations`, `useProps` + `proxy`); OWL yalnızca ihtiyaç duyan sayfada yüklenir
-- `core/migrations/0004_crop_catalogue.py` — metin `crop` alanlarını `Crop` FK'sine taşıyan veri migration'ı (varyantları birleştirir); `0006` eski `v_climate_window` görünümünü kaldırır (hesap artık `core/climate.py`'de)
+- `core/migrations/0004_crop_catalogue.py` — metin `crop` alanlarını `Crop` FK'sine taşıyan veri migration'ı (varyantları birleştirir); `0006` eski `v_climate_window` görünümünü kaldırır (hesap artık `core/climate.py`'de); `0007_definition_catalogues` parsel mevki/bakı/su metinlerini katalog tablolarına taşır, `Crop`'u ortak listeye çevirir (aynı adlı satırları birleştirir), gübre M2M'ini ve varsayılan katalogları ekler
 - `sample/` — jenerik örnek CSV'ler
 
 URL'ler: `/`, `/login/`, `/logout/`, `/parcels/`, `/parcels/new/`, `/parcels/<id>/edit/`, `/blocks/`, `/crops/`, `/records/` (Tabulator tablosu, `/api/records/` JSON), `/data/<kind>/` (kayıt listesi + form), `/orders/`, `/climate/`, `/admin/`
@@ -54,6 +55,14 @@ URL'ler: `/`, `/login/`, `/logout/`, `/parcels/`, `/parcels/new/`, `/parcels/<id
 
 - Demo kullanıcı: 2 parsel (900/1, 900/2), 2027 nohut ekimi, 3 norm → sipariş listesi 81.250 TL
 - İklim: 4 istasyon × 13.057 gün (1991–2026), 2 istasyon × 94.224 saat toprak (2016–2026)
+
+## Tanımlar (kataloglar)
+
+Admin (`/admin/`, django-unfold teması) sol menüsünde **Tanımlar** grubu:
+- Ortak: Ürünler (`Crop`), Bakı yönleri (`Aspect`), Gübreler (`Fertilizer`)
+- Kullanıcı bazlı: Mevkiler (`Locality`), Su kaynakları (`WaterSource`) — parsel formundan yeni ad yazarak da eklenir
+
+Ekim formunda gübreler çoklu seçim (checkbox) listesidir (`Planting.fertilizers` M2M). Varsayılan kataloglar migration ile gelir: buğday, arpa, mercimek, nohut, kimyon / DAP, Üre, Azot / 8 bakı yönü. Yeni ortak kalemler admin'den eklenir.
 
 ## Eksikler
 

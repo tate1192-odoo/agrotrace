@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
+from django.urls import reverse_lazy
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -21,6 +22,7 @@ if not SECRET_KEY:
 ALLOWED_HOSTS = [h.strip() for h in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]").split(",") if h.strip()]
 
 INSTALLED_APPS = [
+    "unfold",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -116,3 +118,43 @@ if os.environ.get("BEHIND_PROXY", "0") == "1":
 if os.environ.get("COOKIE_SECURE", "0") == "1":
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
+
+
+UNFOLD = {
+    "SITE_TITLE": "AgroTrace Yönetim",
+    "SITE_HEADER": "AgroTrace",
+    "SIDEBAR": {
+        "show_search": True,
+        "show_all_applications": False,
+        "navigation": [
+            {
+                "title": "Kayıtlar",
+                "items": [
+                    {"title": "Kullanıcılar", "icon": "group", "link": reverse_lazy("admin:core_user_changelist")},
+                    {"title": "Parseller", "icon": "landscape", "link": reverse_lazy("admin:core_parcel_changelist")},
+                    {"title": "Ekimler", "icon": "grass", "link": reverse_lazy("admin:core_planting_changelist")},
+                    {"title": "Normlar", "icon": "calculate", "link": reverse_lazy("admin:core_norm_changelist")},
+                    {"title": "Uygulamalar", "icon": "vaccines", "link": reverse_lazy("admin:core_application_changelist")},
+                    {"title": "Hasatlar", "icon": "agriculture", "link": reverse_lazy("admin:core_harvest_changelist")},
+                    {"title": "Maliyetler", "icon": "payments", "link": reverse_lazy("admin:core_cost_changelist")},
+                    {"title": "Bloklar", "icon": "grid_view", "link": reverse_lazy("admin:core_block_changelist")},
+                    {"title": "Ölçümler", "icon": "thermostat", "link": reverse_lazy("admin:core_measurement_changelist")},
+                    {"title": "Belgeler", "icon": "description", "link": reverse_lazy("admin:core_document_changelist")},
+                    {"title": "Günlük iklim", "icon": "cloud", "link": reverse_lazy("admin:core_dailyclimate_changelist")},
+                    {"title": "Toprak iklimi", "icon": "waves", "link": reverse_lazy("admin:core_hourlysoilclimate_changelist")},
+                ],
+            },
+            {
+                "title": "Tanımlar",
+                "separator": True,
+                "items": [
+                    {"title": "Ürünler", "icon": "eco", "link": reverse_lazy("admin:core_crop_changelist")},
+                    {"title": "Bakı yönleri", "icon": "explore", "link": reverse_lazy("admin:core_aspect_changelist")},
+                    {"title": "Gübreler", "icon": "compost", "link": reverse_lazy("admin:core_fertilizer_changelist")},
+                    {"title": "Mevkiler", "icon": "location_on", "link": reverse_lazy("admin:core_locality_changelist")},
+                    {"title": "Su kaynakları", "icon": "water_drop", "link": reverse_lazy("admin:core_watersource_changelist")},
+                ],
+            },
+        ],
+    },
+}
