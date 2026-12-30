@@ -2,12 +2,13 @@ import csv
 from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Max, Min, Prefetch, ProtectedError, Q, Sum
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -18,12 +19,29 @@ from django.views.decorators.http import require_POST
 from . import climate as climate_data
 from .forms import (
     ApplicationForm, BlockForm, CostForm, CropForm, HarvestForm, LoginForm,
-    NormForm, ParcelForm, PlantingForm,
+    NormForm, ParcelForm, PlantingForm, RegisterForm,
 )
 from .models import (
     Application, Block, Cost, Crop, DailyClimate, Harvest, HourlySoilClimate,
-    Norm, Parcel, Planting, unit_label,
+    Norm, Parcel, Planting, User, unit_label,
 )
+
+def _client_ip(request):
+    """Client IP for rate limiting.
+
+    Behind nginx/Cloudflare REMOTE_ADDR is 127.0.0.1 for everyone; only trust
+    X-Forwarded-For (first hop) / X-Real-IP when BEHIND_PROXY is enabled so
+    direct deployments cannot be bypassed with forged headers.
+    """
+    if getattr(settings, "BEHIND_PROXY", False):
+        forwarded = request.headers.get("X-Forwarded-For", "")
+        if forwarded and forwarded.split(",")[0].strip():
+            return forwarded.split(",")[0].strip()[:45]
+        real_ip = request.headers.get("X-Real-IP", "").strip()
+        if real_ip:
+            return real_ip[:45]
+    return request.META.get("REMOTE_ADDR", "")[:45]
+
 
 def login_view(request):
     if request.user.is_authenticated:
@@ -33,7 +51,7 @@ def login_view(request):
         form = LoginForm(request.POST)
         if form.is_valid():
             phone = form.cleaned_data["phone"]
-            rate_key = f"agrotrace:login:{request.META.get('REMOTE_ADDR', '')}:{phone}"
+            rate_key = f"agrotrace:login:{_client_ip(request)}:{phone}"
             attempts = cache.get(rate_key, 0)
             if attempts >= 5:
                 error = "Çok fazla başarısız deneme. Lütfen 15 dakika sonra tekrar deneyin."
@@ -65,6 +83,47 @@ def login_view(request):
         "error": error,
         "next": request.POST.get("next") or request.GET.get("next", ""),
     })
+
+
+REGISTER_RATE_LIMIT = 10  # per IP per hour
+REGISTER_RATE_WINDOW = 60 * 60
+
+
+def register_view(request):
+    if request.user.is_authenticated:
+        return redirect("dashboard")
+    rate_key = f"agrotrace:signup:{_client_ip(request)}"
+    error = None
+    if request.method == "POST":
+        attempts = cache.get(rate_key, 0)
+        if attempts >= REGISTER_RATE_LIMIT:
+            error = "Çok fazla kayıt denemesi yaptınız. Lütfen bir saat sonra tekrar deneyin."
+            return render(request, "core/register.html", {
+                "form": RegisterForm(request.POST),
+                "error": error,
+            }, status=429)
+        cache.set(rate_key, attempts + 1, REGISTER_RATE_WINDOW)
+        form = RegisterForm(request.POST)
+        if form.is_valid():
+            try:
+                with transaction.atomic():
+                    user = User.objects.create_user(
+                        phone=form.cleaned_data["phone"],
+                        password=form.cleaned_data["password1"],
+                        name=form.cleaned_data["name"],
+                        is_staff=False,
+                        is_superuser=False,
+                        is_active=True,
+                    )
+            except IntegrityError:
+                form.add_error("phone", "Bu telefonla kayıtlı bir hesap var. Giriş sayfasından giriş yapabilirsiniz.")
+            else:
+                login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+                messages.success(request, "Hesabınız açıldı. İlk parselinizi ekleyerek başlayabilirsiniz.")
+                return redirect("dashboard")
+    else:
+        form = RegisterForm()
+    return render(request, "core/register.html", {"form": form, "error": error})
 
 
 @require_POST

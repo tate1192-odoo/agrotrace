@@ -145,7 +145,8 @@ CACHES = {
 CSRF_TRUSTED_ORIGINS = [
     o.strip() for o in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()
 ]
-if os.environ.get("BEHIND_PROXY", "0") == "1":
+BEHIND_PROXY = os.environ.get("BEHIND_PROXY", "0") == "1"
+if BEHIND_PROXY:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 if os.environ.get("COOKIE_SECURE", "0") == "1":
     SESSION_COOKIE_SECURE = True
