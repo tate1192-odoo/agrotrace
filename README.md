@@ -78,6 +78,52 @@ Admin (`/admin/`, django-unfold teması) sol menüsünde **Tanımlar** grubu:
 - Login'de IP + telefon başına 15 dakikada 5 başarısız deneme sınırı var (cache tabanlı); kalıcı kilit/dağıtık cache yok
 - Grafik yok
 
+## MCP ve REST API (`django-admin-api-mcp`)
+
+Proje `django-admin-api-mcp` (`~=0.2.0`) ile mevcut Django `ModelAdmin` sınıflarını hem MCP sunucusu hem REST API olarak sunar. Ajan kendi kullanıcısının admin izinleriyle çalışır; yazmalar admin `ModelForm`'u + `Model.clean()` + `save_model()`/`save_related()` akışından geçer ve `LogEntry` (`Via MCP.`) üretir.
+
+- **Uç noktalar:**
+  - MCP Streamable HTTP: `/mcp/` (slash'siz `/mcp` POST'u da desteklenir). Stateless düz JSON yanıtlar — gunicorn WSGI + nginx + Cloudflare arkasında ek ayar istemez.
+  - REST: `/api/v1/<app>/<model>/` (`/api/v1/openapi.json`, `/api/v1/docs/`). Kullanıcı arayüzünün eski `/api/records/` uç noktası değişmeden durur.
+  - Lokal stdio: `python manage.py mcp_serve` (`ADMIN_API_TOKEN` ortam değişkeni gerekir; `DEBUG=0` iken `--user` parametresi paket tarafından kapalıdır).
+- **Güvenlik ve veri kuralları:**
+  - MCP HTTP yalnızca `Authorization: Bearer aapi_…` token kabul eder (session çerezini reddeder, `401`). Ham token DB'de tutulmaz (hash saklanır).
+  - `User` (`core.user`) modeli üç katmanla kapalıdır: `settings.ADMIN_API_MODELS` exclude, `UserAdmin` üzerinde `api_enabled = False` / `mcp_enabled = False` ve paketin kendi token adminlerinin API dışında tutulması. `auth`, `admin`, `sessions`, `contenttypes` ve `admin_api_mcp` da dışlanmıştır.
+  - Token sahibinin `is_staff=True` olması gerekir (Django admin `has_permission` kuralı). Token `scope`'ları kullanıcı izninin üstüne çıkamaz, sadece daraltır (`core.parcel:view` gibi). Süper kullanıcı olmayan staff token'ları API/MCP sorgularında yalnızca kendi satırlarını görür; formdaki `parcel`, `planting`, `block`, `locality`, `water` seçenekleri de kendi kayıtlarıyla sınırlı olduğu için başka kullanıcının parseline/ekimine yazamaz (`ApiUserScopedQuerysetMixin`).
+  - `api_site` üzerinde `require_dry_run=True` vardır (REST'te de geçerlidir): `create_object` / `update_object` önce `dry_run=true` çalıştırıp dönen `confirm_token` ile kaydedilir. `delete_object` önizleme döner, `confirm=true` ve `confirm_token` olmadan silmez.
+  - Sahiplikli modellerde (`Parcel, Block, Norm, Locality, WaterSource, Measurement, Document`) `user` alanı API formunda yoktur; token kullanıcısına otomatik bağlanır. Böylece ajanın `User` ID'si bilmesine gerek kalmaz ve blok/mevki sahiplik kontrolleri doğru `user` ile çalışır.
+  - `Cost` (arayüzde Giderler) kaydında `amount_try` boş bırakılırsa `quantity × unit_price` hesaplanır. Fiyat/miktar güncellerken tutarı yeniden hesaplatmak için `amount_try: null` gönderin (eski `amount_try` bırakılırsa model tutarsızlık hatası verir).
+  - Sabit **11 genel MCP aracı** (`list_models, describe_model, list_objects, resolve_entities, get_object, get_history, create_object, update_object, delete_object, run_action, run_view`). Model özel açıklamaları `core/admin.py` içindeki Türkçe `mcp_description` alanlarından ve sunucu `instructions` metninden gelir (`config/urls.py`).
+  - Kapatma: `.env` içinde `ADMIN_API_MCP_ENABLED=0` MCP HTTP'yi kapatır (`404`). `ADMIN_API_MODELS` ile diğer modeller de dışlanabilir.
+- **Token üretimi (SSH'sız, `/admin/` üzerinden):** `https://uzunyayla.org/admin/` → *API Tokens* → *Add* (`/admin/admin_api_mcp/apitoken/add/`). Kullanıcı seçilir, `kind` = `mcp`, scope kutusuna satır başına bir scope yazılır (ör. aşağıdaki örnek: silme izni vermeyen set). Kaydedince ham token yalnızca bir kez gösterilir. Sunucuda CLI ile üretmek istersen:
+  ```bash
+  python manage.py create_api_token 5550000000 --kind mcp --name claude-agrotrace \
+    --scope 'core.*:view' \
+    --scope 'core.parcel:add' --scope 'core.parcel:change' \
+    --scope 'core.planting:add' --scope 'core.planting:change' \
+    --scope 'core.application:add' --scope 'core.application:change' \
+    --scope 'core.harvest:add' --scope 'core.harvest:change' \
+    --scope 'core.cost:add' --scope 'core.cost:change'
+  ```
+- **İstemci örnekleri:**
+  - Claude Code (HTTP): `claude mcp add --transport http agrotrace https://uzunyayla.org/mcp/ --header "Authorization: Bearer aapi_…"`
+  - OpenCode V2 (`mcp.servers` altında `type: "remote"`, `oauth: false`, `headers`):
+    ```jsonc
+    {
+      "mcp": {
+        "servers": {
+          "agrotrace": {
+            "type": "remote",
+            "url": "https://uzunyayla.org/mcp/",
+            "oauth": false,
+            "headers": { "Authorization": "Bearer {env:AGROTRACE_MCP_TOKEN}" }
+          }
+        }
+      }
+    }
+    ```
+  - Lokal stdio (Claude Code): `claude mcp add agrotrace-stdio -e ADMIN_API_TOKEN=aapi_… -- /home/tate/AgroTrace/.venv/bin/python /home/tate/AgroTrace/manage.py mcp_serve`
+
 ## Üretim
 
 ```bash

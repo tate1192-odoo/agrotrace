@@ -1,4 +1,5 @@
 import html
+import json
 import os
 import re
 import shutil
@@ -18,7 +19,7 @@ from django.core.management.base import CommandError
 from django.contrib.auth.forms import ReadOnlyPasswordHashWidget
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -2043,3 +2044,361 @@ class HeadingCaseConsistencyTests(TestCase):
         for group in settings.UNFOLD["SIDEBAR"]["navigation"]:
             for item in group["items"]:
                 self.assert_title_case(item["title"], "UNFOLD")
+
+
+class AdminApiMcpIntegrationTests(TestCase):
+    """MCP Streamable HTTP (/mcp/) and REST (/api/v1/) over admin_api_mcp."""
+
+    def setUp(self):
+        from admin_api_mcp.models import ApiToken
+
+        self.token_model = ApiToken
+        self.staff = User.objects.create_superuser(phone="5550000098", password="pass12345", name="Yönetici")
+        self.parcel = Parcel.objects.create(user=self.staff, cadastral_no="10/1", decare=Decimal("20"))
+        self.crop = Crop.objects.get(name="Nohut")
+        self.planting = Planting.objects.create(
+            parcel=self.parcel,
+            year=2026,
+            crop=self.crop,
+            planted_on=date(2026, 4, 1),
+            harvested_on=date(2026, 8, 10),
+            status=Planting.Status.HARVESTED,
+        )
+        _, self.token = ApiToken.objects.create_token(self.staff, "claude-test", kind="mcp")
+
+    def _post_mcp(self, payload, token=None, path="/mcp/"):
+        headers = {}
+        if token is not None:
+            headers["HTTP_AUTHORIZATION"] = f"Bearer {token}"
+        return self.client.post(
+            path,
+            data=json.dumps(payload),
+            content_type="application/json",
+            HTTP_ACCEPT="application/json",
+            **headers,
+        )
+
+    def _rpc(self, method, params=None, token=None, req_id=1, path="/mcp/"):
+        response = self._post_mcp(
+            {"jsonrpc": "2.0", "id": req_id, "method": method, "params": params or {}},
+            token=token if token is not None else self.token,
+            path=path,
+        )
+        return response.status_code, response.json() if response.content else {}
+
+    def _tool(self, name, arguments, token=None, req_id=1):
+        status, body = self._rpc("tools/call", {"name": name, "arguments": arguments}, token=token, req_id=req_id)
+        result = (body or {}).get("result") or {}
+        data = result.get("structuredContent")
+        if data is None:
+            text = (result.get("content") or [{}])[0].get("text")
+            data = json.loads(text) if text else body
+        return status, bool(result.get("isError")), data
+
+    def _create_via_mcp(self, model, data, req_id=10, token=None):
+        st, err, dry = self._tool("create_object", {"model": model, "data": data, "dry_run": True}, token=token, req_id=req_id)
+        self.assertEqual(st, 200)
+        self.assertFalse(err, dry)
+        self.assertTrue(dry.get("valid"), dry)
+        st, err, saved = self._tool(
+            "create_object",
+            {"model": model, "data": data, "confirm_token": dry["confirm_token"]},
+            token=token,
+            req_id=req_id + 1,
+        )
+        self.assertFalse(err, saved)
+        return saved["object"]
+
+    def test_initialize_tools_and_bearer_only_auth(self):
+        r_init_anon = self._post_mcp({
+            "jsonrpc": "2.0", "id": 0, "method": "initialize",
+            "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "anon", "version": "1"}},
+        })
+        self.assertEqual(r_init_anon.status_code, 401)
+        r = self._post_mcp({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        self.assertEqual(r.status_code, 401)
+
+        st, body = self._rpc("initialize", {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {},
+            "clientInfo": {"name": "test-client", "version": "1"},
+        }, req_id=3)
+        self.assertEqual(st, 200)
+        result = body["result"]
+        self.assertIn("AgroTrace kuralları", result.get("instructions", ""))
+        self.assertIn("dekardır", result["instructions"])
+
+        st, tools_body = self._rpc("tools/list", req_id=4)
+        self.assertEqual(st, 200)
+        names = sorted(t["name"] for t in tools_body["result"]["tools"])
+        self.assertEqual(names, [
+            "create_object", "delete_object", "describe_model", "get_history", "get_object",
+            "list_models", "list_objects", "resolve_entities", "run_action", "run_view", "update_object",
+        ])
+
+        # Session cookie alone never authenticates MCP HTTP.
+        self.client.force_login(self.staff)
+        r_sess = self._post_mcp({"jsonrpc": "2.0", "id": 5, "method": "tools/list", "params": {}})
+        self.assertEqual(r_sess.status_code, 401)
+
+        # Slash-less /mcp POST works without redirect.
+        st_ns, _ = self._rpc("tools/list", req_id=6, path="/mcp")
+        self.assertEqual(st_ns, 200)
+
+    def test_user_model_is_hidden_on_mcp_and_rest(self):
+        st, err, lm = self._tool("list_models", {})
+        self.assertEqual(st, 200)
+        self.assertFalse(err)
+        paths = [m["model"] for m in lm["models"]]
+        self.assertNotIn("core.user", paths)
+        self.assertIn("core.parcel", paths)
+        self.assertIn("core.cost", paths)
+
+        st, err, _ = self._tool("get_object", {"model": "core.user", "id": self.staff.pk})
+        self.assertTrue(err)
+
+        r_user = self.client.get("/api/v1/core/user/", HTTP_AUTHORIZATION=f"Bearer {self.token}")
+        self.assertEqual(r_user.status_code, 404)
+
+    def test_writes_require_dry_run_and_confirm_and_bind_owner(self):
+        count_before = Parcel.objects.count()
+        st, err, res = self._tool("create_object", {
+            "model": "core.parcel",
+            "data": {"cadastral_no": "99/1", "decare": "12.50"},
+        })
+        self.assertTrue(err)
+        self.assertEqual(res["error"], "dry_run_required")
+        self.assertEqual(Parcel.objects.count(), count_before)
+
+        st, err, dry = self._tool("create_object", {
+            "model": "core.parcel",
+            "data": {"cadastral_no": "99/1", "decare": "12.50"},
+            "dry_run": True,
+        })
+        self.assertFalse(err, dry)
+        self.assertTrue(dry["valid"])
+        self.assertIn("confirm_token", dry)
+        self.assertEqual(Parcel.objects.count(), count_before)
+
+        saved = self._create_via_mcp("core.parcel", {"cadastral_no": "99/2", "decare": "12.50"})
+        created = Parcel.objects.get(pk=saved["id"])
+        self.assertEqual(created.user_id, self.staff.pk)
+        self.assertEqual(created.decare, Decimal("12.50"))
+        self.assertEqual(created.kind, Parcel.Kind.FIELD)
+
+    def test_model_clean_calculations_and_validation_run_via_mcp(self):
+        cost = self._create_via_mcp("core.cost", {
+            "planting": self.planting.pk,
+            "date": "2026-05-01",
+            "item": "DAP gübresi",
+            "unit": "kg",
+            "quantity": "10",
+            "unit_price": "25",
+        })
+        obj = Cost.objects.get(pk=cost["id"])
+        self.assertEqual(obj.amount_try, Decimal("250.00"))
+
+        st, err, ud = self._tool("update_object", {
+            "model": "core.cost",
+            "id": obj.pk,
+            "data": {"unit_price": "30", "amount_try": None},
+            "dry_run": True,
+        })
+        self.assertFalse(err, ud)
+        self.assertTrue(ud["valid"], ud)
+        _, err, _ = self._tool("update_object", {
+            "model": "core.cost",
+            "id": obj.pk,
+            "data": {"unit_price": "30", "amount_try": None},
+            "confirm_token": ud["confirm_token"],
+        })
+        self.assertFalse(err)
+        obj.refresh_from_db()
+        self.assertEqual(obj.amount_try, Decimal("300.00"))
+
+        # Inconsistent update (leaving stale amount_try) is rejected by Model.clean().
+        _, _, bad_upd = self._tool("update_object", {
+            "model": "core.cost",
+            "id": obj.pk,
+            "data": {"unit_price": "50"},
+            "dry_run": True,
+        })
+        self.assertFalse(bad_upd["valid"])
+
+        harvest = self._create_via_mcp("core.harvest", {
+            "planting": self.planting.pk,
+            "date": "2026-08-01",
+            "kg_per_da": "200",
+            "price_per_kg": "30",
+        }, req_id=20)
+        h = Harvest.objects.get(pk=harvest["id"])
+        self.assertEqual(h.total_kg, Decimal("4000.00"))
+        self.assertEqual(h.revenue_try, Decimal("120000.00"))
+
+        _, _, invalid_app = self._tool("create_object", {
+            "model": "core.application",
+            "data": {"planting": self.planting.pk, "date": "2026-03-01", "product": InputItem.objects.first().pk, "quantity": "5"},
+            "dry_run": True,
+        }, req_id=30)
+        self.assertFalse(invalid_app["valid"])
+        self.assertIn("Tarih ekim tarihinden önce olamaz.", str(invalid_app["errors"]))
+
+        # History tool works with phone-based User (no .username attribute).
+        st, err, hist = self._tool("get_history", {"model": "core.cost", "id": obj.pk})
+        self.assertFalse(err, hist)
+        self.assertTrue(hist["history"])
+
+    def test_delete_preview_and_confirm(self):
+        cost = Cost.objects.create(
+            planting=self.planting, date=date(2026, 5, 2), item="Çapa", quantity=Decimal("5"), unit_price=Decimal("100"),
+        )
+        _, err, preview = self._tool("delete_object", {"model": "core.cost", "id": cost.pk})
+        self.assertFalse(err, preview)
+        self.assertTrue(Cost.objects.filter(pk=cost.pk).exists())
+        self.assertTrue(preview.get("confirm_token"))
+
+        _, err, done = self._tool("delete_object", {
+            "model": "core.cost",
+            "id": cost.pk,
+            "confirm": True,
+            "confirm_token": preview["confirm_token"],
+        })
+        self.assertFalse(err, done)
+        self.assertFalse(Cost.objects.filter(pk=cost.pk).exists())
+
+    def test_token_scopes_restrict_models_and_operations(self):
+        _, view_token = self.token_model.objects.create_token(
+            self.staff, "parcel-view", kind="mcp", scopes=["core.parcel:view"],
+        )
+        st, err, lm = self._tool("list_models", {}, token=view_token)
+        self.assertFalse(err)
+        self.assertEqual([m["model"] for m in lm["models"]], ["core.parcel"])
+
+        _, err_list, _ = self._tool("list_objects", {"model": "core.norm"}, token=view_token)
+        self.assertTrue(err_list)
+
+        _, err_add, _ = self._tool("create_object", {
+            "model": "core.parcel", "dry_run": True, "data": {"cadastral_no": "5/5"},
+        }, token=view_token)
+        self.assertTrue(err_add)
+
+        st, err_ok, rows = self._tool("list_objects", {"model": "core.parcel"}, token=view_token)
+        self.assertEqual(st, 200)
+        self.assertFalse(err_ok, rows)
+        self.assertEqual(rows["count"], 1)
+
+    def test_non_superuser_api_token_sees_only_own_rows(self):
+        from django.contrib.auth.models import Permission
+
+        owner = User.objects.create_user("5550000097", "pass12345", name="Çiftçi", is_staff=True)
+        owner.user_permissions.add(Permission.objects.get(codename="view_parcel"))
+        own_parcel = Parcel.objects.create(user=owner, cadastral_no="77/1", decare=Decimal("5"))
+        Parcel.objects.create(user=self.staff, cadastral_no="77/2", decare=Decimal("8"))
+        _, scoped_token = self.token_model.objects.create_token(
+            owner, "own-parcels", kind="mcp", scopes=["core.parcel:view"],
+        )
+        st, err, rows = self._tool("list_objects", {"model": "core.parcel"}, token=scoped_token)
+        self.assertEqual(st, 200)
+        self.assertFalse(err, rows)
+        self.assertEqual(rows["count"], 1)
+        self.assertEqual(Parcel.objects.get(pk=own_parcel.pk).cadastral_no, "77/1")
+
+    def test_rest_coexists_with_existing_api_and_mcp_can_be_disabled(self):
+        r_rest = self.client.get("/api/v1/core/parcel/", HTTP_AUTHORIZATION=f"Bearer {self.token}")
+        self.assertEqual(r_rest.status_code, 200)
+
+        self.client.force_login(self.staff)
+        r_existing = self.client.get("/api/records/")
+        self.assertEqual(r_existing.status_code, 200)
+        self.assertIn("data", r_existing.json())
+
+        with override_settings(ADMIN_API_MCP_ENABLED=False):
+            r_off = self._post_mcp({"jsonrpc": "2.0", "id": 9, "method": "tools/list", "params": {}}, token=self.token)
+            self.assertEqual(r_off.status_code, 404)
+
+    def test_admin_token_pages_render_and_search_with_phone_user(self):
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get("/admin/admin_api_mcp/apitoken/").status_code, 200)
+        self.assertEqual(self.client.get("/admin/admin_api_mcp/apitoken/", {"q": "claude"}).status_code, 200)
+        self.assertEqual(self.client.get("/admin/admin_api_mcp/apitoken/add/").status_code, 200)
+
+    def test_all_user_owned_models_bind_owner_on_create(self):
+        cases = [
+            ("core.locality", {"name": "Kavakaltı"}),
+            ("core.watersource", {"name": "Derbent Çayı"}),
+            ("core.block", {"name": "Kuzey Blok", "direction": "Kuzey"}),
+            ("core.measurement", {"date": "2026-05-01", "tmin": "5"}),
+            ("core.document", {"name": "Tapu Belgesi", "path": "/docs/tapu.pdf"}),
+        ]
+        for idx, (model_path, payload) in enumerate(cases):
+            saved = self._create_via_mcp(model_path, payload, req_id=100 + idx * 5)
+            model = {
+                "core.locality": Locality,
+                "core.watersource": WaterSource,
+                "core.block": Block,
+                "core.measurement": Measurement,
+                "core.document": Document,
+            }[model_path]
+            obj = model.objects.get(pk=saved["id"])
+            self.assertEqual(obj.user_id, self.staff.pk, model_path)
+
+        # Use a just-created Locality on a Parcel via FK id: passes both form and Model.clean().
+        loc = Locality.objects.get(name="Kavakaltı")
+        p_saved = self._create_via_mcp("core.parcel", {
+            "cadastral_no": "120/4", "decare": "9", "locality": loc.pk,
+        }, req_id=200)
+        self.assertEqual(Parcel.objects.get(pk=p_saved["id"]).locality_id, loc.pk)
+
+    def test_non_superuser_staff_token_cannot_write_on_other_users_records(self):
+        from django.contrib.auth.models import Permission
+
+        owner = User.objects.create_user("5550000096", "pass12345", name="Staff Çiftçi", is_staff=True)
+        perms = [
+            "view_parcel", "add_parcel", "change_parcel", "delete_parcel",
+            "view_planting", "add_planting", "change_planting", "delete_planting",
+            "view_cost", "add_cost", "change_cost", "delete_cost",
+        ]
+        owner.user_permissions.add(*[Permission.objects.get(codename=c) for c in perms])
+        own_parcel = Parcel.objects.create(user=owner, cadastral_no="50/1", decare=Decimal("10"))
+        other_parcel = Parcel.objects.create(user=self.staff, cadastral_no="60/1", decare=Decimal("15"))
+        other_planting = Planting.objects.create(parcel=other_parcel, year=2026, crop=self.crop)
+
+        scopes = ["core.parcel:*", "core.planting:*", "core.cost:*"]
+        _, owner_token = self.token_model.objects.create_token(owner, "owner-writes", kind="mcp", scopes=scopes)
+
+        # Legitimate write on own parcel succeeds.
+        own_planting = self._create_via_mcp("core.planting", {
+            "parcel": own_parcel.pk, "year": 2027, "crop": self.crop.pk, "status": "plan",
+        }, req_id=300, token=owner_token)
+        self.assertEqual(Planting.objects.get(pk=own_planting["id"]).parcel_id, own_parcel.pk)
+
+        # Cross-user FK write on Planting.parcel is rejected by field validation (not saved).
+        st, _, dry_p = self._tool("create_object", {
+            "model": "core.planting", "dry_run": True,
+            "data": {"parcel": other_parcel.pk, "year": 2027, "crop": self.crop.pk, "status": "plan"},
+        }, token=owner_token, req_id=310)
+        self.assertEqual(st, 200)
+        self.assertFalse(dry_p.get("valid"), dry_p)
+        self.assertIn("parcel", str(dry_p.get("errors")), dry_p)
+        self.assertFalse(Planting.objects.filter(parcel=other_parcel, year=2027).exists())
+
+        # Cross-user FK write on Cost.planting is also rejected.
+        _, _, dry_c = self._tool("create_object", {
+            "model": "core.cost", "dry_run": True,
+            "data": {"planting": other_planting.pk, "date": "2026-05-01", "item": "Ure", "quantity": "5", "unit_price": "10"},
+        }, token=owner_token, req_id=320)
+        self.assertFalse(dry_c.get("valid"), dry_c)
+        self.assertIn("planting", str(dry_c.get("errors")), dry_c)
+        self.assertFalse(Cost.objects.filter(planting=other_planting).exists())
+
+        # Read/update/delete on another user's row are blocked by scoped admin queryset.
+        _, err_get, _ = self._tool("get_object", {"model": "core.parcel", "id": other_parcel.pk}, token=owner_token)
+        self.assertTrue(err_get)
+        _, err_upd, _ = self._tool("update_object", {
+            "model": "core.parcel", "id": other_parcel.pk, "dry_run": True, "data": {"decare": "999"},
+        }, token=owner_token)
+        self.assertTrue(err_upd)
+        _, err_del, _ = self._tool("delete_object", {"model": "core.parcel", "id": other_parcel.pk}, token=owner_token)
+        self.assertTrue(err_del)
+        other_parcel.refresh_from_db()
+        self.assertEqual(other_parcel.decare, Decimal("15"))
