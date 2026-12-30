@@ -1,10 +1,11 @@
 from django import forms
+from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 from django.utils import timezone
 
 from .models import (
     Application, Aspect, Block, Cost, Crop, Harvest, InputItem,
-    Locality, Norm, Parcel, Planting, WaterSource, normalize_crop_name,
+    Locality, Norm, Parcel, Planting, User, WaterSource, normalize_crop_name,
     normalize_lookup_name, normalize_phone,
 )
 
@@ -73,6 +74,54 @@ class LoginForm(DaisyFormMixin, forms.Form):
 
     def clean_phone(self):
         return clean_phone(self.cleaned_data["phone"])
+
+
+class RegisterForm(DaisyFormMixin, forms.Form):
+    phone = forms.CharField(
+        label="Telefon",
+        max_length=20,
+        widget=forms.TextInput(attrs={"inputmode": "tel", "autofocus": True, "placeholder": "5XX XXX XX XX", "autocomplete": "username"}),
+    )
+    name = forms.CharField(
+        label="Ad Soyad",
+        max_length=120,
+        widget=forms.TextInput(attrs={"placeholder": "Adınız Soyadınız", "autocomplete": "name"}),
+    )
+    password1 = forms.CharField(
+        label="Şifre",
+        help_text="En az 8 karakter; yaygın veya yalnızca sayısal şifre olamaz.",
+        widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
+    )
+    password2 = forms.CharField(
+        label="Şifre Tekrarı",
+        widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
+    )
+
+    def clean_phone(self):
+        phone = clean_phone(self.cleaned_data["phone"])
+        if User.objects.filter(phone=phone).exists():
+            raise forms.ValidationError("Bu telefonla kayıtlı bir hesap var. Giriş sayfasından giriş yapabilirsiniz.")
+        return phone
+
+    def clean_name(self):
+        name = " ".join((self.cleaned_data.get("name") or "").split())
+        if not name:
+            raise forms.ValidationError("Ad Soyad zorunlu.")
+        return name
+
+    def clean(self):
+        cleaned = super().clean()
+        p1 = cleaned.get("password1")
+        p2 = cleaned.get("password2")
+        if p1 and p2 and p1 != p2:
+            self.add_error("password2", "Şifreler eşleşmiyor.")
+        elif p1:
+            candidate = User(phone=cleaned.get("phone") or "", name=cleaned.get("name") or "")
+            try:
+                validate_password(p1, user=candidate)
+            except forms.ValidationError as exc:
+                self.add_error("password1", exc)
+        return cleaned
 
 
 class CropForm(DaisyFormMixin, forms.ModelForm):

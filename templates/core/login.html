@@ -18,6 +18,7 @@
 
     <div class="flex flex-1 items-center justify-center px-6 py-12">
       <div class="w-full max-w-sm">
+        {% block auth_card %}
         <div class="mb-8 border-b border-base-300 pb-6">
           <h1 class="text-base font-semibold">Tekrar hoş geldiniz</h1>
           <p class="mt-1 text-2xl font-semibold tracking-tight text-primary">AgroTrace</p>
@@ -45,6 +46,8 @@
         </form>
 
         <p class="mt-5 text-xs opacity-55">Telefon numaranızı 0 ile veya +90 ile yazabilirsiniz.</p>
+        <p class="mt-3 text-sm">Hesabınız yok mu? <a class="link text-primary font-semibold" href="{% url 'register' %}">Üye Ol</a></p>
+        {% endblock %}
       </div>
     </div>
 

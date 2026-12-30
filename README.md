@@ -55,7 +55,7 @@ Giriş: `seed_demo` iki demo kullanıcı oluşturur: yönetici `555 000 00 00` (
 - `core/migrations/0004_crop_catalogue.py` — metin `crop` alanlarını `Crop` FK'sine taşıyan veri migration'ı (varyantları birleştirir); `0006` eski `v_climate_window` görünümünü kaldırır (hesap artık `core/climate.py`'de); `0007_definition_catalogues` parsel mevki/bakı/su metinlerini katalog tablolarına taşır, `Crop`'u ortak listeye çevirir (aynı adlı satırları birleştirir), gübre M2M'ini ve varsayılan katalogları ekler; `0008_canonical_area_dates_ledger` `cadastre_m2`/`Planting.decare` alanlarını kaldırır, zorunlu tarihleri doldurur, uygulama tutarlarını `Cost`'a taşır, hasat tekilliğini `ekim+tarih` yapar ve katalog adlarını büyük/küçük harf duyarsız tekil yapar; `0009_input_product_catalogue` serbest metin norm/uygulama kalemlerini `InputItem` kataloğuna taşır, tür varsayılan birimlerini (`kg/lt/da/m3`) atar ve miktar-birim alanlarını ayırır; `0010`/`0011` arayüz etiketlerini (`dekar`, `fiyat`, `Giderler`) ve katalog adlarının büyük harfli yazımını günceller
 - `sample/` — jenerik örnek CSV'ler
 
-URL'ler: `/`, `/login/`, `/logout/`, `/parcels/`, `/parcels/new/`, `/parcels/<id>/edit/`, `/blocks/`, `/crops/`, `/records/` (eski bağlantı `/data/planting/` adresine yönlenir), `/data/<kind>/` (Ekimler, Normlar, Uygulamalar, Hasatlar, Giderler sekmeleri; düzenle/sil, `?format=csv` dışa aktarma), `/api/records/` (JSON; iptal ekimler hariç, sunucu tarafı sayfalama ve sayısal tipler; `kind` değerleri değişmez), `/orders/` (sol menüde gösterilmez, URL doğrudan açılır), `/climate/`, `/admin/`
+URL'ler: `/`, `/login/`, `/kayit/` (üyelik), `/logout/`, `/parcels/`, `/parcels/new/`, `/parcels/<id>/edit/`, `/blocks/`, `/crops/`, `/records/` (eski bağlantı `/data/planting/` adresine yönlenir), `/data/<kind>/` (Ekimler, Normlar, Uygulamalar, Hasatlar, Giderler sekmeleri; düzenle/sil, `?format=csv` dışa aktarma), `/api/records/` (JSON; iptal ekimler hariç, sunucu tarafı sayfalama ve sayısal tipler; `kind` değerleri değişmez), `/orders/` (sol menüde gösterilmez, URL doğrudan açılır), `/climate/`, `/admin/`
 
 ## Veri
 
@@ -74,6 +74,7 @@ Admin (`/admin/`, django-unfold teması) sol menüsünde **Tanımlar** grubu:
 
 ## Eksikler
 
+- Üyelik `/kayit/` altında açıktır (telefon + ad + şifre, SMS doğrulaması yok); yeni hesap `is_staff=False` oluşur, kendi kayıtlarını görür ve otomatik giriş yapar. IP başına saatte 10 kayıt denemesi sınırı vardır. SMS/e-posta servisi olmadığı için şifre sıfırlama yönetici tarafından (`/admin/`) yapılır
 - `Measurement` CSV'si aktarılmadı; `Measurement, Document` için UI yok (admin var)
 - Login'de IP + telefon başına 15 dakikada 5 başarısız deneme sınırı var (cache tabanlı); kalıcı kilit/dağıtık cache yok
 - Grafik yok

@@ -29,6 +29,7 @@ _PAGE_TITLES = {
     "order_list": "Sipariş Listesi",
     "climate": "İklim Verisi",
     "records": "Kayıtlar",
+    "register": "Üye Ol",
 }
 
 

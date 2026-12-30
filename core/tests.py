@@ -2322,6 +2322,7 @@ class AdminApiMcpIntegrationTests(TestCase):
         self.assertEqual(self.client.get("/admin/admin_api_mcp/apitoken/", {"q": "claude"}).status_code, 200)
         self.assertEqual(self.client.get("/admin/admin_api_mcp/apitoken/add/").status_code, 200)
 
+
     def test_all_user_owned_models_bind_owner_on_create(self):
         cases = [
             ("core.locality", {"name": "Kavakaltı"}),
@@ -2402,3 +2403,113 @@ class AdminApiMcpIntegrationTests(TestCase):
         self.assertTrue(err_del)
         other_parcel.refresh_from_db()
         self.assertEqual(other_parcel.decare, Decimal("15"))
+
+
+class RegistrationTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    def tearDown(self):
+        cache.clear()
+
+    def _valid_payload(self, **overrides):
+        data = {
+            "phone": "0555 321 00 01",
+            "name": "Kazım Güzel",
+            "password1": "Tarla-Kaydi-2026!",
+            "password2": "Tarla-Kaydi-2026!",
+        }
+        data.update(overrides)
+        return data
+
+    def test_login_page_links_to_register_page(self):
+        response = self.client.get(reverse("login"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'href="/kayit/"')
+        reg = self.client.get(reverse("register"))
+        self.assertEqual(reg.status_code, 200)
+        self.assertContains(reg, "Üye Ol")
+        self.assertContains(reg, "login-photo")
+
+    def test_successful_signup_creates_standard_user_logs_in_and_isolates_data(self):
+        other = User.objects.create_user("5550000002", "pass12345", name="Başka Çiftçi")
+        other_parcel = Parcel.objects.create(user=other, cadastral_no="1/1", decare=Decimal("30"))
+        count_before = User.objects.count()
+
+        response = self.client.post(reverse("register"), self._valid_payload(), follow=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertRedirects(response, reverse("dashboard"), target_status_code=200)
+        self.assertEqual(User.objects.count(), count_before + 1)
+
+        user = User.objects.get(phone="5553210001")
+        self.assertEqual(user.phone, "5553210001")  # normalized from 0555 321 00 01
+        self.assertFalse(user.is_staff)
+        self.assertFalse(user.is_superuser)
+        self.assertTrue(user.is_active)
+        self.assertTrue(user.check_password("Tarla-Kaydi-2026!"))
+        self.assertEqual(user.name, "Kazım Güzel")
+
+        # User is logged in and lands on their own empty dashboard with + Yeni Parsel CTA.
+        self.assertTrue(response.context["user"].is_authenticated)
+        self.assertEqual(response.context["user"].pk, user.pk)
+        self.assertContains(response, "+ Yeni Parsel")
+
+        # Cannot see other user's parcel in list or edit URL, and cannot open admin.
+        self.assertNotContains(response, "Başka Çiftçi")
+        parcels_resp = self.client.get(reverse("parcels"))
+        self.assertNotContains(parcels_resp, other_parcel.cadastral_no)
+        self.assertEqual(self.client.get(reverse("parcel_edit", args=[other_parcel.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("admin:index")).status_code, 302)
+
+    def test_duplicate_phone_and_phone_normalization(self):
+        User.objects.create_user("5553210001", "pass12345", name="Mevcut")
+        count_before = User.objects.count()
+        response = self.client.post(reverse("register"), self._valid_payload(phone="+90 555 321 00 01"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(User.objects.count(), count_before)
+        self.assertContains(response, "Bu telefonla kayıtlı bir hesap var.")
+
+    def test_password_rules_mismatch_and_weak_passwords(self):
+        # Mismatch
+        r1 = self.client.post(reverse("register"), self._valid_payload(password2="Farkli-2026!"))
+        self.assertEqual(r1.status_code, 200)
+        self.assertContains(r1, "Şifreler eşleşmiyor.")
+
+        # Too short (<8)
+        r2 = self.client.post(reverse("register"), self._valid_payload(password1="Ab1!", password2="Ab1!"))
+        self.assertEqual(r2.status_code, 200)
+        self.assertFalse(User.objects.filter(phone="5553210001").exists())
+
+        # Numeric-only (e.g. '12345678')
+        r3 = self.client.post(reverse("register"), self._valid_payload(password1="12345678", password2="12345678"))
+        self.assertEqual(r3.status_code, 200)
+        self.assertFalse(User.objects.filter(phone="5553210001").exists())
+
+        # Common password
+        r4 = self.client.post(reverse("register"), self._valid_payload(password1="password", password2="password"))
+        self.assertEqual(r4.status_code, 200)
+        self.assertFalse(User.objects.filter(phone="5553210001").exists())
+
+    def test_privilege_escalation_fields_in_post_are_ignored(self):
+        self.client.post(reverse("register"), self._valid_payload(is_staff="on", is_superuser="on"))
+        user = User.objects.get(phone="5553210001")
+        self.assertFalse(user.is_staff)
+        self.assertFalse(user.is_superuser)
+
+    def test_signup_ip_rate_limit(self):
+        # Bots typically drop cookies between attempts (fresh anonymous sessions, same IP).
+        for i in range(10):
+            self.client.post(reverse("register"), self._valid_payload(phone=f"05553210{i:03d}"))
+            self.client.logout()
+        self.assertEqual(User.objects.count(), 10)
+        count_before = User.objects.count()
+        blocked = self.client.post(reverse("register"), self._valid_payload(phone="05559990000"))
+        self.assertEqual(blocked.status_code, 429)
+        self.assertContains(blocked, "Çok fazla kayıt denemesi", status_code=429)
+        self.assertEqual(User.objects.count(), count_before)
+
+    def test_authenticated_user_visiting_register_redirects_to_dashboard(self):
+        user = User.objects.create_user("5550000077", "pass12345", name="Yedinci")
+        self.client.force_login(user)
+        response = self.client.get(reverse("register"))
+        self.assertRedirects(response, reverse("dashboard"), fetch_redirect_response=False)
