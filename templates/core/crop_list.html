@@ -6,7 +6,7 @@
     <h1 class="page-title">Ürünler</h1>
     <p class="page-subtitle">Ekim ve norm formlarında ürünler bu listeden seçilir.</p>
   </div>
-  {% if can_manage_crops %}<a class="btn btn-primary btn-sm" href="{% url 'crop_new' %}">+ Yeni ürün</a>{% endif %}
+  {% if can_manage_crops %}<a class="btn btn-primary btn-sm" href="{% url 'crop_new' %}">+ Yeni Ürün</a>{% endif %}
 </div>
 
 {% if not can_manage_crops %}
@@ -17,7 +17,7 @@
   <div class="table-scroll">
     <table class="data-table">
       <thead>
-        <tr><th>Ürün</th><th class="text-right">Sizin ekimleriniz</th><th class="text-right">Sizin normlarınız</th>{% if can_manage_crops %}<th><span class="a11y-only">İşlemler</span></th>{% endif %}</tr>
+        <tr><th>Ürün</th><th class="text-right">Sizin Ekimleriniz</th><th class="text-right">Sizin Normlarınız</th>{% if can_manage_crops %}<th><span class="a11y-only">İşlemler</span></th>{% endif %}</tr>
       </thead>
       <tbody>
       {% for c in crops %}

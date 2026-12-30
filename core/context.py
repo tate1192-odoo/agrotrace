@@ -26,7 +26,7 @@ _PAGE_TITLES = {
     "crops": "Ürünler",
     "crop_new": "Yeni Ürün",
     "crop_edit": "Ürün Düzenle",
-    "order_list": "Sipariş listesi",
+    "order_list": "Sipariş Listesi",
     "climate": "İklim Verisi",
     "records": "Kayıtlar",
 }

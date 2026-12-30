@@ -1,4 +1,6 @@
+import html
 import os
+import re
 import shutil
 import tempfile
 from datetime import date
@@ -1747,9 +1749,9 @@ class Phase5UITests(TestCase):
         self.client.force_login(self.user)
         response = self.client.get(reverse("dashboard"))
         self.assertContains(response, 'id="mobile-menu"')
-        self.assertContains(response, 'aria-label="Mobil menü"')
+        self.assertContains(response, 'aria-label="Mobil Menü"')
         self.assertContains(response, 'id="theme-toggle"')
-        self.assertContains(response, 'aria-label="Koyu temaya geç"')
+        self.assertContains(response, 'aria-label="Koyu Temaya Geç"')
         self.assertContains(response, 'data-theme="light"')
         self.assertContains(response, 'class="app-sidebar hidden lg:flex"')
         self.assertContains(response, 'class="app-topbar"')
@@ -1774,7 +1776,7 @@ class Phase5UITests(TestCase):
         self.client.cookies["theme"] = "dark"
         dark = self.client.get(reverse("dashboard"))
         self.assertContains(dark, 'data-theme="dark"')
-        self.assertContains(dark, 'aria-label="Açık temaya geç"')
+        self.assertContains(dark, 'aria-label="Açık Temaya Geç"')
 
     def test_forms_expose_accessible_errors_required_markers_and_confirm_dialog(self):
         self.client.force_login(self.staff)
@@ -1846,9 +1848,9 @@ class Phase5UITests(TestCase):
         dashboard = self.client.get(reverse("dashboard"))
         for text in ("kalibre", "ERA5", "seed_climate", "prototip"):
             self.assertNotContains(dashboard, text)
-        self.assertContains(dashboard, "kg/da karşılığı")
+        self.assertContains(dashboard, "kg/da Karşılığı")
         self.assertContains(dashboard, "Yazbaşı (mm)")
-        self.assertContains(dashboard, "Tümünü gör")
+        self.assertContains(dashboard, "Tümünü Gör")
         self.assertContains(dashboard, "Toplam Alan")
         self.assertContains(dashboard, "Ekim Sayısı")
         self.assertNotContains(dashboard, "Çayır alanı")
@@ -1859,11 +1861,11 @@ class Phase5UITests(TestCase):
         climate = self.client.get(reverse("climate"))
         for text in ("kalibre", "ERA5", "seed_climate", "prototip"):
             self.assertNotContains(climate, text)
-        self.assertContains(climate, "kg/da karşılığı")
+        self.assertContains(climate, "kg/da Karşılığı")
         self.assertContains(climate, "Yazbaşı (mm)")
 
         empty = self.client.get(reverse("dashboard"))
-        self.assertContains(empty, "Verim penceresi")
+        self.assertContains(empty, "Verim Penceresi")
 
     def test_climate_empty_state_has_user_facing_guidance(self):
         DailyClimate.objects.all().delete()
@@ -1969,3 +1971,75 @@ class Stage1LabelsAndFormsTests(TestCase):
             user=self.user,
         )
         self.assertTrue(post_edit.is_valid(), post_edit.errors)
+
+
+class HeadingCaseConsistencyTests(TestCase):
+    """Guard: multi-word headings, column headers and form labels use Turkish title case."""
+
+    SKIP_TOKENS = {
+        "/", "×", "·", "*", "(zorunlu)", "kg", "da", "lt", "mm", "cm", "m", "m³",
+    }
+
+    def assert_title_case(self, label, context=""):
+        label_part = label.split("·")[0].strip()
+        tokens = [t for t in label_part.split(" ") if t]
+        for i, tok in enumerate(tokens):
+            if i == 0 or tok in self.SKIP_TOKENS or tok.startswith("("):
+                continue
+            if "/" in tok or any(ch.isdigit() for ch in tok):
+                continue
+            if tok[0].islower():
+                self.fail(f"{context}: {label!r} icinde '{tok}' kelimesi buyuk harfle baslamali")
+
+    def check_html(self, html_text, url):
+        patterns = [
+            r"<th\b[^>]*>(.*?)</th>",
+            r'<(?:h1|h2|h3|span)\b[^>]*class="[^"]*(?:page-title|card-title|stat-label)[^"]*"[^>]*>(.*?)</(?:h1|h2|h3|span)>',
+            r'<label\b[^>]*class="label[\s"][^>]*>(.*?)</label>',
+        ]
+        for pattern in patterns:
+            for frag in re.findall(pattern, html_text, flags=re.S):
+                text = html.unescape(re.sub(r"<[^>]+>", " ", frag))
+                text = " ".join(text.split()).replace("* ", "").strip()
+                if text and text != "İşlemler":
+                    self.assert_title_case(text, url)
+
+    def test_authenticated_pages_have_consistent_heading_case(self):
+        user = User.objects.create_user("5550000095", "secret-pass-123", name="Yönetim", is_staff=True)
+        self.client.force_login(user)
+        parcel = Parcel.objects.create(user=user, cadastral_no="5/1", decare=12)
+        block = Block.objects.create(user=user, name="Pazarsu", direction="kuzey")
+        crop = Crop.objects.create(name="sarı buğday")
+        planting = Planting.objects.create(parcel=parcel, year=2026, crop=crop)
+        Norm.objects.create(
+            user=user, year=2026, crop=crop, date=date(2026, 3, 1),
+            product=get_product("tohum", InputItem.Kind.SEED), rate_per_da=12, unit_price=100,
+        )
+        urls = [
+            reverse("dashboard"),
+            reverse("parcels"),
+            reverse("parcel_new"),
+            reverse("parcel_edit", args=[parcel.pk]),
+            reverse("blocks"),
+            reverse("block_new"),
+            reverse("block_edit", args=[block.pk]),
+            reverse("crops"),
+            reverse("crop_new"),
+            reverse("crop_edit", args=[crop.pk]),
+            reverse("order_list"),
+            reverse("climate"),
+        ]
+        for kind in ("planting", "norm", "application", "harvest", "cost"):
+            urls.append(reverse("record_list", args=[kind]))
+            urls.append(reverse("record_new", args=[kind]))
+        urls.append(reverse("record_edit", args=["planting", planting.pk]))
+
+        for url in urls:
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200, url)
+            self.check_html(response.content.decode("utf-8"), url)
+
+    def test_admin_unfold_sidebar_titles_use_title_case(self):
+        for group in settings.UNFOLD["SIDEBAR"]["navigation"]:
+            for item in group["items"]:
+                self.assert_title_case(item["title"], "UNFOLD")

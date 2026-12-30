@@ -6,14 +6,14 @@
     <h1 class="page-title">Bloklar</h1>
     <p class="page-subtitle">Parselleri gruplayan bloklar.</p>
   </div>
-  <a class="btn btn-primary btn-sm" href="{% url 'block_new' %}">+ Yeni blok</a>
+  <a class="btn btn-primary btn-sm" href="{% url 'block_new' %}">+ Yeni Blok</a>
 </div>
 
 <div class="table-card">
   <div class="table-scroll">
     <table class="data-table">
       <thead>
-        <tr><th>Blok</th><th>Yön / konum</th><th class="text-right">Parsel</th><th>Not</th><th><span class="a11y-only">İşlemler</span></th></tr>
+        <tr><th>Blok</th><th>Yön / Konum</th><th class="text-right">Parsel Sayısı</th><th>Not</th><th><span class="a11y-only">İşlemler</span></th></tr>
       </thead>
       <tbody>
       {% for b in blocks %}

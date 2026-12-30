@@ -8,12 +8,12 @@
     <p class="page-subtitle">Ekim, uygulama, hasat, gider ve norm kayıtlarınızı buradan yönetin.</p>
   </div>
   <div class="flex gap-2 flex-wrap">
-    <a class="btn btn-sm bg-base-100 border border-base-300" href="?format=csv">CSV indir</a>
+    <a class="btn btn-sm bg-base-100 border border-base-300" href="?format=csv">CSV İndir</a>
     <a class="btn btn-primary btn-sm" href="{% url 'record_new' kind %}">+ Yeni {{ singular }}</a>
   </div>
 </div>
 
-<nav class="tabs-bar" aria-label="Kayıt türleri">
+<nav class="tabs-bar" aria-label="Kayıt Türleri">
   {% for item in record_kinds %}
   <a href="{% url 'record_list' item.kind %}" class="tab-link {% if kind == item.kind %}is-active{% endif %}"{% if kind == item.kind %} aria-current="page"{% endif %}>{{ item.plural }}</a>
   {% endfor %}
@@ -44,7 +44,7 @@
             <div class="flex gap-2 justify-end items-center">
               <a class="text-link text-xs" href="{% url 'record_edit' kind row.pk %}">Düzenle</a>
               <form method="post" action="{% url 'record_delete' kind row.pk %}" data-confirm="Bu {{ singular|lower }} kaydını silmek istediğinize emin misiniz? Bu işlem geri alınamaz.{% if kind == 'planting' %} Bağlı kayıtları varsa önce onları silmeniz gerekir.{% endif %}">{% csrf_token %}
-                <button type="submit" class="btn btn-ghost btn-xs text-error" aria-label="{{ singular }} kaydını sil">Sil</button>
+                <button type="submit" class="btn btn-ghost btn-xs text-error" aria-label="{{ singular }} Kaydını Sil">Sil</button>
               </form>
             </div>
           </td>
