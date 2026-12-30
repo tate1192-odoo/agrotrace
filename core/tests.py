@@ -2322,7 +2322,6 @@ class AdminApiMcpIntegrationTests(TestCase):
         self.assertEqual(self.client.get("/admin/admin_api_mcp/apitoken/", {"q": "claude"}).status_code, 200)
         self.assertEqual(self.client.get("/admin/admin_api_mcp/apitoken/add/").status_code, 200)
 
-
     def test_all_user_owned_models_bind_owner_on_create(self):
         cases = [
             ("core.locality", {"name": "Kavakaltı"}),
@@ -2497,16 +2496,79 @@ class RegistrationTests(TestCase):
         self.assertFalse(user.is_superuser)
 
     def test_signup_ip_rate_limit(self):
-        # Bots typically drop cookies between attempts (fresh anonymous sessions, same IP).
-        for i in range(10):
-            self.client.post(reverse("register"), self._valid_payload(phone=f"05553210{i:03d}"))
-            self.client.logout()
-        self.assertEqual(User.objects.count(), 10)
-        count_before = User.objects.count()
-        blocked = self.client.post(reverse("register"), self._valid_payload(phone="05559990000"))
-        self.assertEqual(blocked.status_code, 429)
-        self.assertContains(blocked, "Çok fazla kayıt denemesi", status_code=429)
-        self.assertEqual(User.objects.count(), count_before)
+        # Invalid form POSTs still consume attempts (bots send junk), and never log in.
+        with override_settings(BEHIND_PROXY=False):
+            for _ in range(10):
+                r = self.client.post(reverse("register"), {"phone": "bad"}, REMOTE_ADDR="203.0.113.10")
+                self.assertEqual(r.status_code, 200)
+            count_before = User.objects.count()
+            blocked = self.client.post(reverse("register"), self._valid_payload(), REMOTE_ADDR="203.0.113.10")
+            self.assertEqual(blocked.status_code, 429)
+            self.assertContains(blocked, "Çok fazla kayıt denemesi", status_code=429)
+            self.assertEqual(User.objects.count(), count_before)
+
+            # Another remote IP is not affected by that bucket.
+            other_ip = self.client.post(reverse("register"), self._valid_payload(phone="05550001122"), REMOTE_ADDR="203.0.113.11")
+            self.assertEqual(other_ip.status_code, 302)
+
+    def test_signup_rate_limit_forwarded_ip_isolated_and_spoofing_blocked(self):
+        with override_settings(BEHIND_PROXY=True):
+            # Bucket A fills up (first hop of XFF used even with extra proxy hops listed).
+            for _ in range(10):
+                r = self.client.post(
+                    reverse("register"), {"phone": "bad"},
+                    REMOTE_ADDR="127.0.0.1", HTTP_X_FORWARDED_FOR="203.0.113.20, 10.0.0.5",
+                )
+                self.assertEqual(r.status_code, 200)
+            blocked_a = self.client.post(
+                reverse("register"), {"phone": "bad"},
+                REMOTE_ADDR="127.0.0.1", HTTP_X_FORWARDED_FOR="203.0.113.20",
+            )
+            self.assertEqual(blocked_a.status_code, 429)
+
+            # Bucket B (different XFF client) is unaffected.
+            ok_b = self.client.post(
+                reverse("register"), {"phone": "bad"},
+                REMOTE_ADDR="127.0.0.1", HTTP_X_FORWARDED_FOR="198.51.100.7",
+            )
+            self.assertEqual(ok_b.status_code, 200)
+
+            # X-Real-IP fallback when XFF absent
+            for _ in range(10):
+                self.client.post(reverse("register"), {"phone": "bad"}, REMOTE_ADDR="127.0.0.1", HTTP_X_REAL_IP="192.0.2.9")
+            r_real_blocked = self.client.post(reverse("register"), {"phone": "bad"}, REMOTE_ADDR="127.0.0.1", HTTP_X_REAL_IP="192.0.2.9")
+            self.assertEqual(r_real_blocked.status_code, 429)
+
+        with override_settings(BEHIND_PROXY=False):
+            # Forged XFF cannot rotate buckets when not behind proxy.
+            for _ in range(10):
+                self.client.post(
+                    reverse("register"), {"phone": "bad"},
+                    REMOTE_ADDR="203.0.113.40", HTTP_X_FORWARDED_FOR=f"10.9.9.{_}",
+                )
+            blocked_real = self.client.post(
+                reverse("register"), {"phone": "bad"},
+                REMOTE_ADDR="203.0.113.40", HTTP_X_FORWARDED_FOR="10.8.8.8",
+            )
+            self.assertEqual(blocked_real.status_code, 429)
+
+    def test_login_rate_limit_uses_forwarded_ip_per_client(self):
+        User.objects.create_user("5550000042", "Tarla-Kaydi-2026!", name="Dört İki")
+        with override_settings(BEHIND_PROXY=True):
+            for _ in range(5):
+                self.client.post(reverse("login"), {
+                    "phone": "5550000042", "password": "wrong-pass",
+                }, REMOTE_ADDR="127.0.0.1", HTTP_X_FORWARDED_FOR="203.0.113.60")
+            blocked = self.client.post(reverse("login"), {
+                "phone": "5550000042", "password": "Tarla-Kaydi-2026!",
+            }, REMOTE_ADDR="127.0.0.1", HTTP_X_FORWARDED_FOR="203.0.113.60")
+            self.assertContains(blocked, "Çok fazla başarısız deneme")
+
+            # Different client IP can log in with the right password immediately.
+            ok = self.client.post(reverse("login"), {
+                "phone": "5550000042", "password": "Tarla-Kaydi-2026!",
+            }, REMOTE_ADDR="127.0.0.1", HTTP_X_FORWARDED_FOR="198.51.100.99")
+            self.assertEqual(ok.status_code, 302)
 
     def test_authenticated_user_visiting_register_redirects_to_dashboard(self):
         user = User.objects.create_user("5550000077", "pass12345", name="Yedinci")

@@ -74,9 +74,9 @@ Admin (`/admin/`, django-unfold teması) sol menüsünde **Tanımlar** grubu:
 
 ## Eksikler
 
-- Üyelik `/kayit/` altında açıktır (telefon + ad + şifre, SMS doğrulaması yok); yeni hesap `is_staff=False` oluşur, kendi kayıtlarını görür ve otomatik giriş yapar. IP başına saatte 10 kayıt denemesi sınırı vardır. SMS/e-posta servisi olmadığı için şifre sıfırlama yönetici tarafından (`/admin/`) yapılır
+- Üyelik `/kayit/` altında açıktır (telefon + ad + şifre, SMS doğrulaması yok); yeni hesap `is_staff=False` oluşur, kendi kayıtlarını görür ve otomatik giriş yapar. IP başına saatte 10 kayıt denemesi sınırı vardır (proxy IP'si `BEHIND_PROXY=1` iken `X-Forwarded-For` ilk hop'tan alınır; sayaç `LocMemCache` üzerinde olduğu için gunicorn worker başına tutulur) SMS/e-posta servisi olmadığı için şifre sıfırlama yönetici tarafından (`/admin/`) yapılır
 - `Measurement` CSV'si aktarılmadı; `Measurement, Document` için UI yok (admin var)
-- Login'de IP + telefon başına 15 dakikada 5 başarısız deneme sınırı var (cache tabanlı); kalıcı kilit/dağıtık cache yok
+- Login'de IP + telefon başına 15 dakikada 5 başarısız deneme sınırı var (`LocMemCache` tabanlı — paylaşımlı Redis/Memcached yok, sayaç gunicorn worker başına tutulur ve yeniden başlatmada sıfırlanır; `BEHIND_PROXY=1` iken IP `X-Forwarded-For` ilk hop'tan alınır, proxy kapalıyken `X-Forwarded-For` yok sayılır); kalıcı kilit/dağıtık cache yok
 - Grafik yok
 
 ## MCP ve REST API (`django-admin-api-mcp`)

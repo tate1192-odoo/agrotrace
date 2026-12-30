@@ -2,6 +2,7 @@ import csv
 from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
@@ -25,6 +26,23 @@ from .models import (
     Norm, Parcel, Planting, User, unit_label,
 )
 
+def _client_ip(request):
+    """Client IP for rate limiting.
+
+    Behind nginx/Cloudflare REMOTE_ADDR is 127.0.0.1 for everyone; only trust
+    X-Forwarded-For (first hop) / X-Real-IP when BEHIND_PROXY is enabled so
+    direct deployments cannot be bypassed with forged headers.
+    """
+    if getattr(settings, "BEHIND_PROXY", False):
+        forwarded = request.headers.get("X-Forwarded-For", "")
+        if forwarded and forwarded.split(",")[0].strip():
+            return forwarded.split(",")[0].strip()[:45]
+        real_ip = request.headers.get("X-Real-IP", "").strip()
+        if real_ip:
+            return real_ip[:45]
+    return request.META.get("REMOTE_ADDR", "")[:45]
+
+
 def login_view(request):
     if request.user.is_authenticated:
         return redirect("dashboard")
@@ -33,7 +51,7 @@ def login_view(request):
         form = LoginForm(request.POST)
         if form.is_valid():
             phone = form.cleaned_data["phone"]
-            rate_key = f"agrotrace:login:{request.META.get('REMOTE_ADDR', '')}:{phone}"
+            rate_key = f"agrotrace:login:{_client_ip(request)}:{phone}"
             attempts = cache.get(rate_key, 0)
             if attempts >= 5:
                 error = "Çok fazla başarısız deneme. Lütfen 15 dakika sonra tekrar deneyin."
@@ -74,7 +92,7 @@ REGISTER_RATE_WINDOW = 60 * 60
 def register_view(request):
     if request.user.is_authenticated:
         return redirect("dashboard")
-    rate_key = f"agrotrace:signup:{request.META.get('REMOTE_ADDR', '')}"
+    rate_key = f"agrotrace:signup:{_client_ip(request)}"
     error = None
     if request.method == "POST":
         attempts = cache.get(rate_key, 0)
