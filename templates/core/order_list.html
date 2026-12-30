@@ -1,11 +1,11 @@
 {% extends "core/base.html" %}
 {% load agrotrace %}
-{% block title %}Sipariş listesi{% endblock %}
+{% block title %}Sipariş Listesi{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <h1 class="page-title">Sipariş listesi</h1>
-    <p class="page-subtitle">Ekilen dönüm × norm ile alınacak miktar ve tutar hesaplanır.</p>
+    <h1 class="page-title">Sipariş Listesi</h1>
+    <p class="page-subtitle">Ekilen dekar × norm ile alınacak miktar ve tutar hesaplanır.</p>
   </div>
   {% if years %}
   <form method="get" class="flex items-end gap-2">
@@ -39,13 +39,13 @@
 {% else %}
 <div class="stat-grid mb-5">
   <div class="stat-card"><span class="stat-label">Sezon</span><div class="stat-value">{{ selected }}</div><p class="stat-meta">seçili yıl</p></div>
-  <div class="stat-card"><span class="stat-label">Kalem sayısı</span><div class="stat-value">{{ rows|length }}</div><p class="stat-meta">sipariş kalemi</p></div>
-  <div class="stat-card sm:col-span-2"><span class="stat-label">Toplam tutar</span><div class="stat-value text-primary">{{ total_amount|money }}</div><p class="stat-meta">ekilen dönüm × norm × birim fiyat</p></div>
+  <div class="stat-card"><span class="stat-label">Kalem Sayısı</span><div class="stat-value">{{ rows|length }}</div><p class="stat-meta">sipariş kalemi</p></div>
+  <div class="stat-card sm:col-span-2"><span class="stat-label">Toplam Tutar</span><div class="stat-value text-primary">{{ total_amount|money }}</div><p class="stat-meta">ekilen dekar × norm × fiyat</p></div>
 </div>
 <div class="table-card">
   <div class="table-scroll">
     <table class="data-table">
-      <thead><tr><th>Ürün</th><th>Tür</th><th>Kalem</th><th class="text-right">Parsel</th><th class="text-right">Dönüm</th><th class="text-right">Miktar</th><th class="text-right">Birim fiyat</th><th class="text-right">Tutar</th></tr></thead>
+      <thead><tr><th>Ürün</th><th>Tür</th><th>Kalem</th><th class="text-right">Parsel Sayısı</th><th class="text-right">Dekar</th><th class="text-right">Miktar</th><th class="text-right">Fiyat</th><th class="text-right">Tutar</th></tr></thead>
       <tbody>
       {% for s in rows %}
         <tr>

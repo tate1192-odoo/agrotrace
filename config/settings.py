@@ -175,8 +175,8 @@ UNFOLD = {
                     {"title": "Bloklar", "icon": "grid_view", "link": reverse_lazy("admin:core_block_changelist"), "permission": _admin_perm("core.view_block")},
                     {"title": "Ölçümler", "icon": "thermostat", "link": reverse_lazy("admin:core_measurement_changelist"), "permission": _admin_perm("core.view_measurement")},
                     {"title": "Belgeler", "icon": "description", "link": reverse_lazy("admin:core_document_changelist"), "permission": _admin_perm("core.view_document")},
-                    {"title": "Günlük iklim", "icon": "cloud", "link": reverse_lazy("admin:core_dailyclimate_changelist"), "permission": _admin_perm("core.view_dailyclimate")},
-                    {"title": "Toprak iklimi", "icon": "waves", "link": reverse_lazy("admin:core_hourlysoilclimate_changelist"), "permission": _admin_perm("core.view_hourlysoilclimate")},
+                    {"title": "Günlük İklim", "icon": "cloud", "link": reverse_lazy("admin:core_dailyclimate_changelist"), "permission": _admin_perm("core.view_dailyclimate")},
+                    {"title": "Toprak İklimi", "icon": "waves", "link": reverse_lazy("admin:core_hourlysoilclimate_changelist"), "permission": _admin_perm("core.view_hourlysoilclimate")},
                 ],
             },
             {
@@ -185,10 +185,10 @@ UNFOLD = {
                 "items": [
                     {"title": "Ürünler", "icon": "eco", "link": reverse_lazy("admin:core_crop_changelist"), "permission": _admin_perm("core.view_crop")},
                     {"title": "Girdiler", "icon": "inventory_2", "link": reverse_lazy("admin:core_inputitem_changelist"), "permission": _admin_perm("core.view_inputitem")},
-                    {"title": "Bakı yönleri", "icon": "explore", "link": reverse_lazy("admin:core_aspect_changelist"), "permission": _admin_perm("core.view_aspect")},
+                    {"title": "Bakı Yönleri", "icon": "explore", "link": reverse_lazy("admin:core_aspect_changelist"), "permission": _admin_perm("core.view_aspect")},
                     {"title": "Gübreler", "icon": "compost", "link": reverse_lazy("admin:core_fertilizer_changelist"), "permission": _admin_perm("core.view_fertilizer")},
                     {"title": "Mevkiler", "icon": "location_on", "link": reverse_lazy("admin:core_locality_changelist"), "permission": _admin_perm("core.view_locality")},
-                    {"title": "Su kaynakları", "icon": "water_drop", "link": reverse_lazy("admin:core_watersource_changelist"), "permission": _admin_perm("core.view_watersource")},
+                    {"title": "Su Kaynakları", "icon": "water_drop", "link": reverse_lazy("admin:core_watersource_changelist"), "permission": _admin_perm("core.view_watersource")},
                 ],
             },
         ],

@@ -34,7 +34,7 @@
       <h2 class="card-title">Ekimler</h2>
       <p class="card-desc">Parsel, ürün ve hasat durumlarına göre güncel ekim kayıtları</p>
     </div>
-    <a class="text-link text-xs" href="{% url 'record_list' 'planting' %}">Tümünü gör →</a>
+    <a class="text-link text-xs" href="{% url 'record_list' 'planting' %}">Tümünü Gör →</a>
   </div>
   {% if plantings %}
   <div class="table-scroll">
@@ -66,23 +66,23 @@
   <div class="card-head">
     <div>
       {% if not window_station %}
-      <h2 class="card-title">Verim penceresi</h2>
+      <h2 class="card-title">Verim Penceresi</h2>
       {% else %}
-      <h2 class="card-title">Verim penceresi · {{ window_station }}</h2>
+      <h2 class="card-title">Verim Penceresi · {{ window_station }}</h2>
       <p class="card-desc">1 Ekim – 20 Temmuz dönemi; yağış ve kg/da karşılığı bu istasyon için düzeltilmiş değerlerdir.</p>
       {% endif %}
     </div>
-    <a class="text-link text-xs" href="{% url 'climate' %}">İklim verisi →</a>
+    <a class="text-link text-xs" href="{% url 'climate' %}">İklim Verisi →</a>
   </div>
   {% if not window_station %}
   <div class="p-6 flex flex-wrap items-center justify-between gap-3">
     <p class="text-sm opacity-70">Parsellerinizde verim tahmini için uygun iklim hücresi tanımlı değil. Parselinizi düzenleyip iklim hücresi seçtiğinizde verim penceresi burada görünür.</p>
-    {% if stats.parcels %}<a class="btn btn-primary btn-sm" href="{% url 'parcels' %}">Parsellere git</a>{% else %}<a class="btn btn-primary btn-sm" href="{% url 'parcel_new' %}">+ Yeni Parsel</a>{% endif %}
+    {% if stats.parcels %}<a class="btn btn-primary btn-sm" href="{% url 'parcels' %}">Parsellere Git</a>{% else %}<a class="btn btn-primary btn-sm" href="{% url 'parcel_new' %}">+ Yeni Parsel</a>{% endif %}
   </div>
   {% else %}
   <div class="table-scroll">
     <table class="data-table">
-      <thead><tr><th>Hasat yılı</th><th class="text-right">Yağış (mm)</th><th class="text-right">kg/da karşılığı</th><th class="text-right">İlkbahar (mm)</th><th class="text-right">Sonbahar (mm)</th><th class="text-right">Kış (mm)</th><th class="text-right">Yazbaşı (mm)</th><th class="text-right">GDD5</th><th class="text-right">Sıcak gün</th></tr></thead>
+      <thead><tr><th>Hasat Yılı</th><th class="text-right">Yağış (mm)</th><th class="text-right">kg/da Karşılığı</th><th class="text-right">İlkbahar (mm)</th><th class="text-right">Sonbahar (mm)</th><th class="text-right">Kış (mm)</th><th class="text-right">Yazbaşı (mm)</th><th class="text-right">GDD5</th><th class="text-right">Sıcak Gün</th></tr></thead>
       <tbody>
       {% for p in window %}
         <tr><td class="font-medium">{{ p.year }}</td><td class="text-right">{{ p.rain_mm|floatformat:"0g" }}</td><td class="text-right font-medium">{{ p.kg_da_equivalent|floatformat:"0g" }}</td><td class="text-right">{{ p.spring_mm|floatformat:"0g" }}</td><td class="text-right">{{ p.autumn_mm|floatformat:"0g" }}</td><td class="text-right">{{ p.winter_mm|floatformat:"0g" }}</td><td class="text-right">{{ p.early_summer_mm|floatformat:"0g" }}</td><td class="text-right">{{ p.gdd5_apr_jun|floatformat:"0g" }}</td><td class="text-right">{{ p.hot_days }}</td></tr>

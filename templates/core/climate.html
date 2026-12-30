@@ -1,9 +1,9 @@
 {% extends "core/base.html" %}
-{% block title %}İklim{% endblock %}
+{% block title %}İklim Verisi{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <h1 class="page-title">İklim verisi</h1>
+    <h1 class="page-title">İklim Verisi</h1>
     <p class="page-subtitle">Tüm kullanıcılar aynı istasyon verilerini görüntüler.</p>
   </div>
   {% if stations %}
@@ -25,12 +25,12 @@
 
 <div class="stat-grid">
   <div class="stat-card">
-    <span class="stat-label">Günlük kayıt</span>
+    <span class="stat-label">Günlük Kayıt</span>
     <div class="stat-value">{{ station_info.records|default:"0" }}</div>
     <p class="stat-meta">{% if station_info %}{{ station_info.first|date:"d.m.Y" }} – {{ station_info.last|date:"d.m.Y" }}{% else %}veri yok{% endif %}</p>
   </div>
   <div class="stat-card">
-    <span class="stat-label">Saatlik toprak</span>
+    <span class="stat-label">Saatlik Toprak</span>
     <div class="stat-value">{{ hourly_count }}</div>
     <p class="stat-meta">{% if station %}{{ station }} istasyonu{% else %}veri yok{% endif %}</p>
   </div>
@@ -40,7 +40,7 @@
     <p class="stat-meta">iklim verisi seti</p>
   </div>
   <div class="stat-card">
-    <span class="stat-label">Verim penceresi</span>
+    <span class="stat-label">Verim Penceresi</span>
     <div class="stat-value">{{ window|length }}</div>
     <p class="stat-meta">yıllık kayıt</p>
   </div>
@@ -63,13 +63,13 @@
 </section>
 
 <section class="app-card overflow-hidden">
-  <div class="card-head"><h2 class="card-title">Verim penceresi · {{ station|default:"İstasyon" }}</h2></div>
+  <div class="card-head"><h2 class="card-title">Verim Penceresi · {{ station|default:"İstasyon" }}</h2></div>
   {% if not calibration %}
   <div class="p-6 text-sm opacity-70">{% if station %}{{ station }} için verim penceresi tanımlı değil.{% else %}İstasyon seçilmedi.{% endif %}{% if calibrated_stations %} Verim penceresi bulunan istasyonlar: {{ calibrated_stations|join:", " }}.{% endif %}</div>
   {% else %}
   <div class="table-scroll">
     <table class="data-table">
-      <thead><tr><th>Hasat yılı</th><th class="text-right">Yağış (mm)</th><th class="text-right">kg/da karşılığı</th><th class="text-right">İlkbahar (mm)</th><th class="text-right">Sonbahar (mm)</th><th class="text-right">Kış (mm)</th><th class="text-right">Yazbaşı (mm)</th><th class="text-right">GDD5</th><th class="text-right">Sıcak gün</th></tr></thead>
+      <thead><tr><th>Hasat Yılı</th><th class="text-right">Yağış (mm)</th><th class="text-right">kg/da Karşılığı</th><th class="text-right">İlkbahar (mm)</th><th class="text-right">Sonbahar (mm)</th><th class="text-right">Kış (mm)</th><th class="text-right">Yazbaşı (mm)</th><th class="text-right">GDD5</th><th class="text-right">Sıcak Gün</th></tr></thead>
       <tbody>
       {% for p in window %}
         <tr><td class="font-semibold">{{ p.year }}</td><td class="text-right">{{ p.rain_mm|floatformat:"0g" }}</td><td class="text-right font-medium">{{ p.kg_da_equivalent|floatformat:"0g" }}</td><td class="text-right">{{ p.spring_mm|floatformat:"0g" }}</td><td class="text-right">{{ p.autumn_mm|floatformat:"0g" }}</td><td class="text-right">{{ p.winter_mm|floatformat:"0g" }}</td><td class="text-right">{{ p.early_summer_mm|floatformat:"0g" }}</td><td class="text-right">{{ p.gdd5_apr_jun|floatformat:"0g" }}</td><td class="text-right">{{ p.hot_days }}</td></tr>

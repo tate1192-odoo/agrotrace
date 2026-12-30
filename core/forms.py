@@ -395,6 +395,16 @@ class HarvestForm(DaisyFormMixin, forms.ModelForm):
     class Meta:
         model = Harvest
         fields = ["planting", "date", "kg_per_da", "total_kg", "moisture_pct", "price_per_kg", "revenue_try", "note"]
+        labels = {
+            "planting": "Ekim",
+            "date": "Tarih",
+            "kg_per_da": "kg/da",
+            "total_kg": "Toplam kg",
+            "moisture_pct": "Nem (%)",
+            "price_per_kg": "TL/kg",
+            "revenue_try": "Gelir (TL)",
+            "note": "Not",
+        }
         widgets = {
             "date": forms.DateInput(attrs={"type": "date"}),
             "note": forms.Textarea(attrs={"rows": 2}),
