@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "core.apps.CoreConfig",
+    "admin_api_mcp",
 ]
 
 MIDDLEWARE = [
@@ -52,6 +53,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "admin_api_mcp.middleware.ApiRequestMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -194,3 +196,11 @@ UNFOLD = {
         ],
     },
 }
+
+# django-admin-api-mcp: REST (/api/v1/) and MCP (/mcp/) over the Django admin.
+# Custom User lives in app `core` (not `auth`), so exclude it explicitly here and
+# with api_enabled/mcp_enabled on UserAdmin.
+ADMIN_API_MODELS = {
+    "exclude": ["auth", "admin", "sessions", "contenttypes", "admin_api_mcp", "core.user"],
+}
+ADMIN_API_MCP_ENABLED = os.environ.get("ADMIN_API_MCP_ENABLED", "1") == "1"

@@ -4,3 +4,4 @@ python-dotenv>=1.0
 gunicorn~=23.0
 whitenoise~=6.12
 django-unfold~=0.113
+django-admin-api-mcp~=0.2.0
