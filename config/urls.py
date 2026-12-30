@@ -23,13 +23,14 @@ mcp_site = AdminMcpSite(
     instructions=DEFAULT_INSTRUCTIONS + AGROTRACE_MCP_INSTRUCTIONS,
 )
 
-mcp_patterns = mcp_site.get_urls()
+# Named lookup instead of positional [0] so future extra routes in the package cannot shift it.
+mcp_endpoint_view = next(p.callback for p in mcp_site.get_urls() if p.name == "endpoint")
 
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("mcp/", mcp_site.urls),
     # POST /mcp without trailing slash must not 301-redirect and drop the body.
-    path("mcp", mcp_patterns[0].callback),
+    path("mcp", mcp_endpoint_view),
     path("api/", api_site.urls),
     path("", include("core.urls")),
 ]

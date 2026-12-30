@@ -96,15 +96,37 @@ class ApiOwnerFieldsMixin:
 
 
 class ApiUserScopedQuerysetMixin:
-    """Non-superuser staff API tokens only see their own rows (superusers see all)."""
+    """Non-superuser staff API tokens see and reference only their own rows (superusers see all).
+
+    Own-model rows are narrowed via get_api_queryset; user-owned FK form fields
+    (parcel, planting, block, locality, water) are narrowed in get_form so a staff
+    token cannot write a child record onto another user's parcel/planting.
+    """
 
     user_lookup = "user"
+    FK_USER_FILTERS = (
+        ("parcel", "user"),
+        ("planting", "parcel__user"),
+        ("block", "user"),
+        ("locality", "user"),
+        ("water", "user"),
+    )
 
     def get_api_queryset(self, request):
         qs = super().get_queryset(request)
         if not request.user.is_superuser and getattr(request.user, "pk", None):
             qs = qs.filter(**{self.user_lookup: request.user})
         return qs
+
+    def get_form(self, request, obj=None, change=False, **kwargs):
+        form_class = super().get_form(request, obj, change=change, **kwargs)
+        if not getattr(request, "is_api", False) or request.user.is_superuser:
+            return form_class
+        for field_name, lookup in self.FK_USER_FILTERS:
+            field = form_class.base_fields.get(field_name)
+            if field is not None and hasattr(field, "queryset"):
+                field.queryset = field.queryset.filter(**{lookup: request.user})
+        return form_class
 
 
 @admin.register(User)
@@ -176,7 +198,7 @@ class FertilizerAdmin(ApiAdminMixin, UnfoldModelAdmin):
 
 
 @admin.register(Locality)
-class LocalityAdmin(ApiUserScopedQuerysetMixin, ApiAdminMixin, UnfoldModelAdmin):
+class LocalityAdmin(ApiOwnerFieldsMixin, ApiUserScopedQuerysetMixin, ApiAdminMixin, UnfoldModelAdmin):
     mcp_description = "Kullanıcıya ait mevki (yerel bölge) adları. Sahibi (user) otomatik token kullanıcısıdır."
     api_fields = ("name",)
     list_display = ("name", "user")
@@ -186,7 +208,7 @@ class LocalityAdmin(ApiUserScopedQuerysetMixin, ApiAdminMixin, UnfoldModelAdmin)
 
 
 @admin.register(WaterSource)
-class WaterSourceAdmin(ApiUserScopedQuerysetMixin, ApiAdminMixin, UnfoldModelAdmin):
+class WaterSourceAdmin(ApiOwnerFieldsMixin, ApiUserScopedQuerysetMixin, ApiAdminMixin, UnfoldModelAdmin):
     mcp_description = "Kullanıcıya ait su kaynağı adları. Sahibi (user) otomatik token kullanıcısıdır."
     api_fields = ("name",)
     list_display = ("name", "user")

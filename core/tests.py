@@ -2095,14 +2095,15 @@ class AdminApiMcpIntegrationTests(TestCase):
             data = json.loads(text) if text else body
         return status, bool(result.get("isError")), data
 
-    def _create_via_mcp(self, model, data, req_id=10):
-        st, err, dry = self._tool("create_object", {"model": model, "data": data, "dry_run": True}, req_id=req_id)
+    def _create_via_mcp(self, model, data, req_id=10, token=None):
+        st, err, dry = self._tool("create_object", {"model": model, "data": data, "dry_run": True}, token=token, req_id=req_id)
         self.assertEqual(st, 200)
         self.assertFalse(err, dry)
         self.assertTrue(dry.get("valid"), dry)
         st, err, saved = self._tool(
             "create_object",
             {"model": model, "data": data, "confirm_token": dry["confirm_token"]},
+            token=token,
             req_id=req_id + 1,
         )
         self.assertFalse(err, saved)
@@ -2320,3 +2321,84 @@ class AdminApiMcpIntegrationTests(TestCase):
         self.assertEqual(self.client.get("/admin/admin_api_mcp/apitoken/").status_code, 200)
         self.assertEqual(self.client.get("/admin/admin_api_mcp/apitoken/", {"q": "claude"}).status_code, 200)
         self.assertEqual(self.client.get("/admin/admin_api_mcp/apitoken/add/").status_code, 200)
+
+    def test_all_user_owned_models_bind_owner_on_create(self):
+        cases = [
+            ("core.locality", {"name": "Kavakaltı"}),
+            ("core.watersource", {"name": "Derbent Çayı"}),
+            ("core.block", {"name": "Kuzey Blok", "direction": "Kuzey"}),
+            ("core.measurement", {"date": "2026-05-01", "tmin": "5"}),
+            ("core.document", {"name": "Tapu Belgesi", "path": "/docs/tapu.pdf"}),
+        ]
+        for idx, (model_path, payload) in enumerate(cases):
+            saved = self._create_via_mcp(model_path, payload, req_id=100 + idx * 5)
+            model = {
+                "core.locality": Locality,
+                "core.watersource": WaterSource,
+                "core.block": Block,
+                "core.measurement": Measurement,
+                "core.document": Document,
+            }[model_path]
+            obj = model.objects.get(pk=saved["id"])
+            self.assertEqual(obj.user_id, self.staff.pk, model_path)
+
+        # Use a just-created Locality on a Parcel via FK id: passes both form and Model.clean().
+        loc = Locality.objects.get(name="Kavakaltı")
+        p_saved = self._create_via_mcp("core.parcel", {
+            "cadastral_no": "120/4", "decare": "9", "locality": loc.pk,
+        }, req_id=200)
+        self.assertEqual(Parcel.objects.get(pk=p_saved["id"]).locality_id, loc.pk)
+
+    def test_non_superuser_staff_token_cannot_write_on_other_users_records(self):
+        from django.contrib.auth.models import Permission
+
+        owner = User.objects.create_user("5550000096", "pass12345", name="Staff Çiftçi", is_staff=True)
+        perms = [
+            "view_parcel", "add_parcel", "change_parcel", "delete_parcel",
+            "view_planting", "add_planting", "change_planting", "delete_planting",
+            "view_cost", "add_cost", "change_cost", "delete_cost",
+        ]
+        owner.user_permissions.add(*[Permission.objects.get(codename=c) for c in perms])
+        own_parcel = Parcel.objects.create(user=owner, cadastral_no="50/1", decare=Decimal("10"))
+        other_parcel = Parcel.objects.create(user=self.staff, cadastral_no="60/1", decare=Decimal("15"))
+        other_planting = Planting.objects.create(parcel=other_parcel, year=2026, crop=self.crop)
+
+        scopes = ["core.parcel:*", "core.planting:*", "core.cost:*"]
+        _, owner_token = self.token_model.objects.create_token(owner, "owner-writes", kind="mcp", scopes=scopes)
+
+        # Legitimate write on own parcel succeeds.
+        own_planting = self._create_via_mcp("core.planting", {
+            "parcel": own_parcel.pk, "year": 2027, "crop": self.crop.pk, "status": "plan",
+        }, req_id=300, token=owner_token)
+        self.assertEqual(Planting.objects.get(pk=own_planting["id"]).parcel_id, own_parcel.pk)
+
+        # Cross-user FK write on Planting.parcel is rejected by field validation (not saved).
+        st, _, dry_p = self._tool("create_object", {
+            "model": "core.planting", "dry_run": True,
+            "data": {"parcel": other_parcel.pk, "year": 2027, "crop": self.crop.pk, "status": "plan"},
+        }, token=owner_token, req_id=310)
+        self.assertEqual(st, 200)
+        self.assertFalse(dry_p.get("valid"), dry_p)
+        self.assertIn("parcel", str(dry_p.get("errors")), dry_p)
+        self.assertFalse(Planting.objects.filter(parcel=other_parcel, year=2027).exists())
+
+        # Cross-user FK write on Cost.planting is also rejected.
+        _, _, dry_c = self._tool("create_object", {
+            "model": "core.cost", "dry_run": True,
+            "data": {"planting": other_planting.pk, "date": "2026-05-01", "item": "Ure", "quantity": "5", "unit_price": "10"},
+        }, token=owner_token, req_id=320)
+        self.assertFalse(dry_c.get("valid"), dry_c)
+        self.assertIn("planting", str(dry_c.get("errors")), dry_c)
+        self.assertFalse(Cost.objects.filter(planting=other_planting).exists())
+
+        # Read/update/delete on another user's row are blocked by scoped admin queryset.
+        _, err_get, _ = self._tool("get_object", {"model": "core.parcel", "id": other_parcel.pk}, token=owner_token)
+        self.assertTrue(err_get)
+        _, err_upd, _ = self._tool("update_object", {
+            "model": "core.parcel", "id": other_parcel.pk, "dry_run": True, "data": {"decare": "999"},
+        }, token=owner_token)
+        self.assertTrue(err_upd)
+        _, err_del, _ = self._tool("delete_object", {"model": "core.parcel", "id": other_parcel.pk}, token=owner_token)
+        self.assertTrue(err_del)
+        other_parcel.refresh_from_db()
+        self.assertEqual(other_parcel.decare, Decimal("15"))
